@@ -181,11 +181,14 @@ fn main() -> anyhow::Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
 
-    let mut app = RnoteApp::new();
+    let mut app = RnoteApp::with_system_locale();
     if let Some(arg) = std::env::args_os().nth(1) {
         let path = PathBuf::from(arg);
         match load_initial_file(&path) {
-            Ok(loaded) => app = loaded,
+            Ok(mut loaded) => {
+                loaded.set_locale(app.i18n.locale());
+                app = loaded;
+            }
             Err(err) => tracing::error!(?path, "failed to load file: {err:#}"),
         }
     }

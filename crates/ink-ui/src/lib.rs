@@ -1,6 +1,7 @@
 //! Shared `egui` UI, infinite canvas transform, stroke tessellation, PDF cache, and input handling.
 
 pub mod canvas;
+pub mod i18n;
 pub mod icons;
 pub mod input;
 pub mod pdf_cache;
@@ -12,6 +13,7 @@ use canvas::{
     CanvasTransform, draw_document_pages, draw_format_borders, draw_grid, draw_origin_indicator,
 };
 use eframe::egui;
+use i18n::I18n;
 use ink_core::{
     BrushPreset, Color, Document, DocumentLayout, LayoutKind, PageFormat, PageOrientation,
     PdfDocumentState, PdfProvider, ShapeKind, StorageError, Stroke, StrokeKey, StrokePoint,
@@ -42,6 +44,18 @@ pub enum FileDialogRequest {
     SaveDocumentAs,
     /// Import a `.pdf` textbook into the active tab.
     ImportPdf,
+}
+
+/// Temporary canvas override when holding mouse secondary button / stylus barrel button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SecondaryButtonAction {
+    /// No secondary override.
+    #[default]
+    None,
+    /// Temporarily erase while dragging secondary button.
+    Eraser,
+    /// Temporarily pan canvas while dragging secondary button.
+    Pan,
 }
 
 /// Active tab shown in the Left Document & Workspace Sidebar.
@@ -101,6 +115,10 @@ pub struct RnoteApp {
     pub active_file_path: Option<PathBuf>,
     /// Optional transient status toast shown in the canvas corner.
     pub status_message: Option<String>,
+    /// Multi-language `.po` translation catalog (`English`, `Español`, `Deutsch`, etc.).
+    pub i18n: I18n,
+    /// Temporary action triggered by right-mouse / stylus secondary button drag.
+    pub secondary_button_action: SecondaryButtonAction,
     /// Currently selected stroke keys (from Lasso tool).
     pub selected_strokes: Vec<StrokeKey>,
     /// Whether dark paper theme is active.
@@ -202,6 +220,8 @@ impl RnoteApp {
             show_origin_indicator: true,
             active_file_path: None,
             status_message: None,
+            i18n: I18n::english(),
+            secondary_button_action: SecondaryButtonAction::Eraser,
             selected_strokes: Vec::new(),
             dark_mode: false,
             sidebar_open: false,
@@ -240,6 +260,44 @@ impl RnoteApp {
             active_tab: 0,
             loaders_installed: false,
         }
+    }
+
+    /// Creates a new [`RnoteApp`] initialized using the host system locale (`LC_ALL`/`LANG`).
+    #[must_use]
+    pub fn with_system_locale() -> Self {
+        let mut app = Self::new();
+        app.set_locale(&i18n::detect_system_locale());
+        app
+    }
+
+    /// Switches the UI translation catalog to `code` (`"en"`, `"es"`, `"de"`, `"fr"`, etc.).
+    pub fn set_locale(&mut self, code: &str) {
+        let was_default_title = self.active_title == "New Document"
+            || self.active_title == self.i18n.tr("New Document");
+        let was_default_sub =
+            self.active_subtitle == "Draft" || self.active_subtitle == self.i18n.tr("Draft");
+        self.i18n = I18n::from_locale(code);
+        if was_default_title {
+            self.active_title = self.i18n.tr("New Document").to_owned();
+        }
+        if was_default_sub {
+            self.active_subtitle = self.i18n.tr("Draft").to_owned();
+        }
+    }
+
+    /// Convenience helper translating `msgid` through the active locale catalog.
+    #[must_use]
+    pub fn tr<'a>(&'a self, msgid: &'a str) -> &'a str {
+        self.i18n.tr(msgid)
+    }
+
+    /// Inverts brightness of paper background, pattern lines, and page borders cleanly.
+    pub fn invert_color_brightness(&mut self) {
+        let inv = |c: Color| Color::new(1.0 - c.r, 1.0 - c.g, 1.0 - c.b, c.a);
+        self.document.paper.background = inv(self.document.paper.background);
+        self.document.paper.grid_color = inv(self.document.paper.grid_color);
+        self.document.paper.format_border_color = inv(self.document.paper.format_border_color);
+        self.dark_mode = !self.dark_mode;
     }
 
     /// Returns total open tab count.
@@ -699,6 +757,30 @@ impl RnoteApp {
         if middle_drag && response.dragged() {
             self.transform.pan_screen(response.drag_delta());
             return;
+        }
+
+        if ui.input(|i| i.pointer.secondary_down()) {
+            match self.secondary_button_action {
+                SecondaryButtonAction::None => {}
+                SecondaryButtonAction::Pan => {
+                    if response.dragged() {
+                        self.transform.pan_screen(response.drag_delta());
+                    }
+                    return;
+                }
+                SecondaryButtonAction::Eraser => {
+                    if (response.dragged() || response.clicked())
+                        && let Some(pos) = response.interact_pointer_pos()
+                    {
+                        let world = self.transform.screen_to_world(pos);
+                        let radius = f64::from(self.eraser_width.max(2.0))
+                            / f64::from(self.transform.zoom.max(0.25));
+                        self.document
+                            .erase_at(world, radius, self.eraser_split_mode);
+                    }
+                    return;
+                }
+            }
         }
 
         if self.input.route_pointer(PointerSource::Mouse, 0) != RoutedAction::Tool {
@@ -1453,6 +1535,38 @@ mod tests {
                 FileDialogRequest::OpenPath(PathBuf::from("/tmp/algebra.inkbook")),
                 FileDialogRequest::SelectWorkspaceFolder,
             ]
+        );
+    }
+
+    #[test]
+    fn spanish_i18n_and_invert_colors_work_headlessly() {
+        let mut app = RnoteApp::new();
+        app.set_locale("es");
+        assert_eq!(app.active_title, "Documento nuevo");
+        assert_eq!(app.active_subtitle, "Borrador");
+
+        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        harness.run();
+
+        harness.get_by_label("Show/Hide Document Sidebar").click();
+        harness.run();
+        harness.get_by_label("Semiinfinito").click();
+        harness.run();
+        assert_eq!(
+            harness.state().document.paper.layout.kind(),
+            LayoutKind::SemiInfinite
+        );
+
+        let was_dark = harness.state().dark_mode;
+        harness.get_by_label("Invertir colores").click();
+        harness.run();
+        assert_ne!(harness.state().dark_mode, was_dark);
+
+        harness.get_by_label("Mover").click();
+        harness.run();
+        assert_eq!(
+            harness.state().secondary_button_action,
+            SecondaryButtonAction::Pan
         );
     }
 }

@@ -1,3 +1,9 @@
+[files]
+extend-exclude = [
+    "crates/ink-ui/assets/po/*.po",
+    "crates/ink-ui/assets/po/LINGUAS",
+]
+
 [default.extend-words]
 kurbo = "kurbo"
 lyon = "lyon"
@@ -9,3 +15,5 @@ hayro = "hayro"
 rnote = "rnote"
 inkbook = "inkbook"
 lod = "lod"
+es = "es"
+Ordner = "Ordner"

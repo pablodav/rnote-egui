@@ -38,6 +38,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Semi-Infinite Pages, Full Page Formats & Sidebar Tabs (`ink-core`, `ink-ui`, `apps/desktop`):**
   - Added `DocumentLayout::SemiInfinite` (endless canvas anchored at `(0, 0)` with tiled page-size borders & clipped lines/grid/isometric patterns) and `DocumentLayout::FixedSize`, plus `PageFormat` (`A6`, `A5`, `A4`, `A3`, `A2`, `US Letter`, `US Legal`, `Custom`), `PageOrientation` (`Portrait`/`Landscape`), and `Show Page Borders` toggle — including `.rnote` v0.15 `config.layout` & `config.format` import.
   - Added Rnote-style **Workspace** | **Settings** segmented tabs to the Left Sidebar, clickable workspace file browser (`.inkbook`, `.rnote`, `.pdf`), `Open Folder…` desktop chooser, and two new headless `wgpu` visual regression screenshots (`06_semi_infinite_a4_settings.png`, `07_workspace_sidebar_tab.png`).
+- **Multi-Language i18n Parity, Invert Colors & Secondary Button Shortcut (`ink-ui`, `apps/desktop`):**
+  - Bundled upstream Rnote's gettext `.po` community catalogs (`crates/ink-ui/assets/po/`, 36 locales exposed via `BUNDLED_LOCALES`) with a pure-Rust `.po` parser (`i18n.rs`), automatic POSIX system locale detection (`LC_ALL`/`LC_MESSAGES`/`LANG` in `RnoteApp::with_system_locale()`), GTK mnemonic `_` normalization, and live `Language` dropdown in Settings.
+  - Added **Invert Colors** (`invert_color_brightness`) and **Secondary Button** right-click/barrel override (`Eraser`, `Move`, `None`) matching Rnote's Settings layout, plus `08_spanish_i18n_settings.png` and localized UI tests.
 - GNU GPL v3.0 `LICENSE` matching upstream `flxzt/rnote` (`GPL-3.0-or-later`), `CREDITS.md`, `docs/showcase.md`, `docs/screenshots/*.png`, and `qa-reviewer` workspace skill.
 
 ### Fixed

@@ -408,3 +408,38 @@ fn screenshot_07_workspace_sidebar_tab() {
     harness.run();
     harness.snapshot_options("07_workspace_sidebar_tab", &snapshot_options());
 }
+
+#[test]
+fn screenshot_08_spanish_i18n_settings() {
+    let mut app = RnoteApp::new();
+    app.set_locale("es");
+    app.sidebar_open = true;
+    app.sidebar_tab = ink_ui::SidebarTab::Settings;
+    app.document.paper.apply_format(
+        ink_core::PageFormat::A4,
+        ink_core::PageOrientation::Portrait,
+    );
+    app.document
+        .paper
+        .apply_layout(ink_core::LayoutKind::SemiInfinite);
+    app.document.paper.grid_style = GridStyle::Square;
+    app.document.paper.show_format_borders = true;
+    app.add_tab_label("geometría", "~/notas/geometría");
+    app.add_tab_label("apuntes", "~/notas/apuntes");
+    app.transform.zoom = 0.72;
+    app.transform.offset = egui::vec2(315.0, 108.0);
+    app.document.add_stroke(sample_wave_stroke(
+        90.0,
+        220.0,
+        Color::BLUE,
+        5.0,
+        BrushPreset::FountainPen,
+    ));
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1024.0, 680.0))
+        .wgpu()
+        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+    harness.run();
+    harness.snapshot_options("08_spanish_i18n_settings", &snapshot_options());
+}
