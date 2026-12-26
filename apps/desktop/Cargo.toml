@@ -1,0 +1,16 @@
+[package]
+name = "desktop"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+eframe = { workspace = true }
+ink-ui = { workspace = true }
+tracing-subscriber = { workspace = true }

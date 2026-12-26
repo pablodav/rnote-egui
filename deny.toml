@@ -1,0 +1,44 @@
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "aarch64-apple-ios",
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MPL-2.0",
+    "GPL-2.0",
+    "GPL-2.0-or-later",
+    "GPL-3.0",
+    "GPL-3.0-or-later",
+    "LGPL-2.1",
+    "LGPL-2.1-or-later",
+    "Unicode-3.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Zlib",
+    "ISC",
+    "CC0-1.0",
+]
+
+[bans]
+multiple-versions = "warn"
+deny = [
+    { name = "gtk4" },
+    { name = "libadwaita" },
+    { name = "cairo-rs" },
+    { name = "piet-cairo" },
+    { name = "glib" },
+    { name = "gio" },
+    { name = "poppler" },
+    { name = "librsvg" },
+]
+
+[advisories]
+unmaintained = "workspace"

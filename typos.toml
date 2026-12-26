@@ -1,0 +1,10 @@
+[default.extend-words]
+kurbo = "kurbo"
+lyon = "lyon"
+rstar = "rstar"
+eframe = "eframe"
+egui = "egui"
+wgpu = "wgpu"
+hayro = "hayro"
+rnote = "rnote"
+inkbook = "inkbook"

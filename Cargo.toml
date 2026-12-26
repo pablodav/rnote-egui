@@ -1,0 +1,63 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ink-core",
+    "crates/ink-ui",
+    "apps/desktop",
+    "apps/ios",
+]
+
+[workspace.package]
+authors = ["The Rnote Contributors"]
+edition = "2024"
+license = "GPL-3.0-or-later"
+rust-version = "1.85"
+version = "0.1.0"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+
+[workspace.dependencies]
+ink-core = { path = "crates/ink-core" }
+ink-ui = { path = "crates/ink-ui" }
+
+anyhow = "1.0"
+approx = "0.5"
+eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts"] }
+egui = "0.31"
+egui_extras = { version = "0.31", features = ["svg", "image"] }
+egui_kittest = "0.31"
+flate2 = "1.1"
+hayro = "0.8"
+ijson = "0.1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+kurbo = { version = "0.11", features = ["serde"] }
+lyon = "1.0"
+proptest = "1.6"
+rstar = { version = "0.12", features = ["serde"] }
+semver = { version = "1.0", features = ["serde"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+slotmap = { version = "1.1", features = ["serde"] }
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1.16", features = ["v4", "serde"] }
+
+[profile.dev]
+debug = true
+opt-level = 1
+
+[profile.release]
+codegen-units = 1
+lto = "fat"
+opt-level = 3
+debug = true
