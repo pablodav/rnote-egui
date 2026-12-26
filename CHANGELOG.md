@@ -18,6 +18,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Milestone 4 (Pure-Rust PDF Study Mode):**
   - `PdfDocumentState` + `PdfTextureCache` (quantized zoom buckets + distance/LRU eviction) + floating `Page X/Y` navigation HUD in `ink-ui`.
   - `HayroPdfProvider` in `apps/desktop` using pure-Rust `hayro` (`0.8`) with CLI file loading (`.pdf`, `.rnote`, `.inkbook`) and automated PDF render tests.
+- **Rnote-Faithful UI Redesign (`ink-ui`):**
+  - Added Libadwaita-inspired top HeaderBar (`sidebar-reveal`, `tab-new`, `focus-mode`, centered document title/subtitle, `save`, `canvasmenu`, zoom menu) and horizontal Document Tabs strip with multi-tab switching.
+  - Replaced text toolbar pills with Rnote's authentic **Top-Center Color Picker Pill** (stroke nib + fill bucket + 8 Adwaita swatches + color wheel), **Side Vertical Pen-Options Pill** (contextual Brush/Shaper/Eraser/Selector controls + stroke width stepper + 3 proportional width dots), **Bottom-Center Pen Picker Pill** using 29 bundled GPL-3.0 Rnote symbolic SVG icons via `egui_extras`, and collapsible **Left Document Settings Sidebar**.
+  - Added green `(0, 0)` origin indicator `×`, page-clipped grids on A4 paper with drop shadows, Focus Mode, and Rnote-style selection bounding box with corner resize handles + right-edge rotation circle.
+  - Added AccessKit labels to all symbolic icon buttons so screen readers and headless `egui_kittest` tests interact with every control by name.
 - **Milestone 5 (iPadOS & Android Tablet Support):**
   - Thread-safe `StylusEventQueue` and C-ABI FFI (`rnote_egui_ios_init`, `rnote_egui_ios_push_stylus_sample`, `rnote_egui_ios_push_touch_pan_zoom`, `IosPdfProvider`) in `apps/ios` with unit tests.
   - Minimal Xcode Swift/UIKit/Metal host wrapper in `apps/ios/xcode-host/` (`RnoteBridge.h`, `RnoteMetalViewController.swift`, `PdfKitBridge.swift`, `README.md`) for 240Hz coalesced Apple Pencil input and `PDFKit`.

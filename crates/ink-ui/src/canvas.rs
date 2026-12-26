@@ -1,4 +1,4 @@
-//! Infinite canvas camera transform, page layouts, and adaptive background grids.
+//! Infinite canvas camera transform, page layouts, origin indicator, and adaptive background grids.
 
 use crate::theme::to_egui_color;
 use eframe::egui;
@@ -76,21 +76,22 @@ impl CanvasTransform {
     }
 }
 
-/// Draws vertical study pages (with subtle borders and drop shadows) when in paged layout mode.
+/// Draws vertical study pages (with borders and drop shadows) and returns visible page clip rects.
+#[must_use]
 pub fn draw_document_pages(
     painter: &egui::Painter,
     screen_rect: egui::Rect,
     transform: &CanvasTransform,
     paper: &PaperConfig,
     dark_mode: bool,
-) {
+) -> Vec<(Rect, egui::Rect)> {
     let DocumentLayout::ContinuousVerticalPages {
         page_width,
         page_height,
         page_gap,
     } = paper.layout
     else {
-        return;
+        return Vec::new();
     };
 
     let visible = transform.visible_world_rect(screen_rect);
@@ -100,48 +101,102 @@ pub fn draw_document_pages(
 
     let page_fill = to_egui_color(paper.background);
     let border_color = if dark_mode {
-        egui::Color32::from_gray(75)
+        egui::Color32::from_gray(72)
     } else {
-        egui::Color32::from_gray(195)
+        egui::Color32::from_gray(196)
     };
-    let shadow_color = egui::Color32::from_black_alpha(if dark_mode { 90 } else { 32 });
+    let shadow_color = egui::Color32::from_black_alpha(if dark_mode { 95 } else { 36 });
 
+    let mut page_rects = Vec::new();
     for idx in first_idx..=last_idx {
         let y0 = (idx as f64) * stride;
-        let world_rect = Rect::new(-page_width * 0.5, y0, page_width * 0.5, y0 + page_height);
+        let world_rect = Rect::new(0.0, y0, page_width, y0 + page_height);
         let sr = transform.world_rect_to_screen(world_rect);
         if !sr.intersects(screen_rect) {
             continue;
         }
-        painter.rect_filled(sr.translate(egui::vec2(4.0, 5.0)), 4.0, shadow_color);
-        painter.rect_filled(sr, 2.0, page_fill);
+        painter.rect_filled(sr.translate(egui::vec2(3.0, 4.0)), 2.0, shadow_color);
+        painter.rect_filled(sr, 0.0, page_fill);
         painter.rect_stroke(
             sr,
-            2.0,
+            0.0,
             egui::Stroke::new(1.0_f32, border_color),
             egui::StrokeKind::Outside,
         );
+        page_rects.push((world_rect, sr.intersect(screen_rect)));
     }
+    page_rects
 }
 
-/// Draws the infinite background paper pattern with level-of-detail fading.
+/// Draws Rnote's subtle green origin indicator (`×`) at world `(0, 0)`.
+pub fn draw_origin_indicator(
+    painter: &egui::Painter,
+    transform: &CanvasTransform,
+    _paper: &PaperConfig,
+) {
+    let center = transform.world_to_screen(Point::ZERO);
+    let arm = 5.5_f32;
+    let stroke = egui::Stroke::new(1.6_f32, egui::Color32::from_rgb(46, 194, 126));
+    painter.line_segment(
+        [
+            egui::pos2(center.x - arm, center.y - arm),
+            egui::pos2(center.x + arm, center.y + arm),
+        ],
+        stroke,
+    );
+    painter.line_segment(
+        [
+            egui::pos2(center.x - arm, center.y + arm),
+            egui::pos2(center.x + arm, center.y - arm),
+        ],
+        stroke,
+    );
+}
+
+/// Draws the background paper pattern (clipped to pages in paged mode) with LOD fading.
 pub fn draw_grid(
     painter: &egui::Painter,
     screen_rect: egui::Rect,
     transform: &CanvasTransform,
     paper: &PaperConfig,
+    page_clips: &[(Rect, egui::Rect)],
 ) {
     if paper.grid_style == GridStyle::None {
         return;
     }
 
-    let world = transform.visible_world_rect(screen_rect);
-    let spacing = paper.grid_spacing.max(4.0);
     let lod_alpha = ((transform.zoom - 0.15) / 0.35).clamp(0.0, 1.0);
     if lod_alpha <= 0.01 {
         return;
     }
 
+    if matches!(paper.layout, DocumentLayout::ContinuousVerticalPages { .. }) {
+        for &(world_clip, screen_clip) in page_clips {
+            let clipped = painter.with_clip_rect(screen_clip);
+            draw_grid_region(
+                &clipped,
+                world_clip,
+                screen_clip,
+                transform,
+                paper,
+                lod_alpha,
+            );
+        }
+    } else {
+        let world = transform.visible_world_rect(screen_rect);
+        draw_grid_region(painter, world, screen_rect, transform, paper, lod_alpha);
+    }
+}
+
+fn draw_grid_region(
+    painter: &egui::Painter,
+    world: Rect,
+    screen_rect: egui::Rect,
+    transform: &CanvasTransform,
+    paper: &PaperConfig,
+    lod_alpha: f32,
+) {
+    let spacing = paper.grid_spacing.max(4.0);
     let mut color = to_egui_color(paper.grid_color);
     color = color.gamma_multiply(lod_alpha);
     let stroke = egui::Stroke::new(1.0_f32, color);
@@ -192,7 +247,7 @@ pub fn draw_grid(
             }
         }
         GridStyle::Dots => {
-            let radius = (1.3 * transform.zoom).clamp(0.75, 2.5);
+            let radius = (1.25 * transform.zoom).clamp(0.75, 2.2);
             let mut x = start_x;
             while x <= world.x1 {
                 let mut y = start_y;
@@ -233,7 +288,7 @@ pub fn draw_grid(
         }
         GridStyle::IsometricDots => {
             let row_h = spacing * 3.0_f64.sqrt() * 0.5;
-            let radius = (1.3 * transform.zoom).clamp(0.75, 2.5);
+            let radius = (1.25 * transform.zoom).clamp(0.75, 2.2);
             let first_row = (world.y0 / row_h).floor() as i64;
             let last_row = (world.y1 / row_h).ceil() as i64;
             for row in first_row..=last_row {

@@ -1,16 +1,18 @@
 //! Shared `egui` UI, infinite canvas transform, stroke tessellation, PDF cache, and input handling.
 
 pub mod canvas;
+pub mod icons;
 pub mod input;
 pub mod pdf_cache;
 pub mod tessellate;
 pub mod theme;
+pub mod toolbar;
 
-use canvas::{CanvasTransform, draw_document_pages, draw_grid};
+use canvas::{CanvasTransform, draw_document_pages, draw_grid, draw_origin_indicator};
 use eframe::egui;
 use ink_core::{
-    BrushPreset, Color, Document, DocumentLayout, GridStyle, PdfDocumentState, PdfProvider,
-    ShapeKind, Stroke, StrokeKey, StrokePoint,
+    BrushPreset, Color, Document, DocumentLayout, PdfDocumentState, PdfProvider, ShapeKind, Stroke,
+    StrokeKey, StrokePoint,
 };
 use input::{
     ActiveTool, PointerSource, RoutedAction, ShapeToolMode, StylusEventQueue, StylusPhase,
@@ -21,8 +23,22 @@ use pdf_cache::PdfTextureCache;
 use std::sync::Arc;
 use tessellate::{StrokeMeshCache, tessellate_stroke};
 
+struct BackgroundTab {
+    title: String,
+    subtitle: String,
+    document: Document,
+    transform: CanvasTransform,
+    selected_strokes: Vec<StrokeKey>,
+    pdf_provider: Option<Arc<dyn PdfProvider>>,
+    pdf_doc: PdfDocumentState,
+}
+
 /// Main multi-platform Rnote-egui application state.
 pub struct RnoteApp {
+    /// Active tab display title.
+    pub active_title: String,
+    /// Active tab subtitle (e.g. file path or `"Draft"`).
+    pub active_subtitle: String,
     /// Core pure-Rust document.
     pub document: Document,
     /// Infinite canvas camera transform.
@@ -41,7 +57,13 @@ pub struct RnoteApp {
     pub selected_strokes: Vec<StrokeKey>,
     /// Whether dark paper theme is active.
     pub dark_mode: bool,
-    /// Optional platform PDF provider (`hayro` on Desktop & Android, `PDFKit` on iPadOS).
+    /// Whether the left document/settings sidebar is open.
+    pub sidebar_open: bool,
+    /// Whether focus mode hides tabs and floating toolbars.
+    pub focus_mode: bool,
+    /// Whether the tool-options pill floats on the right edge instead of left.
+    pub right_handed_palette_on_right: bool,
+    /// Optional platform PDF provider (`hayro` on Desktop/Android, `PDFKit` on iPadOS).
     pub pdf_provider: Option<Arc<dyn PdfProvider>>,
     /// Stacked page layout for the open PDF.
     pub pdf_doc: PdfDocumentState,
@@ -59,8 +81,12 @@ pub struct RnoteApp {
     dragging_selection: bool,
     /// Accumulated translation delta during an active selection drag (for single undo entry).
     selection_drag_total: (f64, f64),
-    /// Shared queue for tablet stylus (Apple Pencil / S-Pen / USI) and multi-touch events.
+    /// Shared queue for 240Hz Apple Pencil / Android stylus & multi-touch events.
     pub ios_queue: StylusEventQueue,
+    /// Multi-tab notebook state (`tabs[active_tab]` mirrors the active fields).
+    extra_tabs: Vec<BackgroundTab>,
+    active_tab: usize,
+    loaders_installed: bool,
 }
 
 /// Wrapper keeping `InputState` accessible under `app.input`.
@@ -69,6 +95,7 @@ pub type InputStateWrap = input::InputState;
 impl std::fmt::Debug for RnoteApp {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RnoteApp")
+            .field("title", &self.active_title)
             .field("stroke_count", &self.document.stroke_count())
             .field("transform", &self.transform)
             .field("active_tool", &self.input.active_tool)
@@ -84,11 +111,15 @@ impl Default for RnoteApp {
 }
 
 impl RnoteApp {
-    /// Creates a new [`RnoteApp`] with default paper, transform, and pen settings.
+    /// Creates a new [`RnoteApp`] with Rnote-style A4 paper, transform, and pen defaults.
     #[must_use]
     pub fn new() -> Self {
+        let mut doc = Document::new();
+        doc.paper.layout = DocumentLayout::a4_vertical();
         Self {
-            document: Document::new(),
+            active_title: "New Document".to_owned(),
+            active_subtitle: "Draft".to_owned(),
+            document: doc,
             transform: CanvasTransform::default(),
             input: input::InputState::default(),
             active_preset: BrushPreset::FountainPen,
@@ -97,6 +128,9 @@ impl RnoteApp {
             eraser_split_mode: true,
             selected_strokes: Vec::new(),
             dark_mode: false,
+            sidebar_open: false,
+            focus_mode: false,
+            right_handed_palette_on_right: false,
             pdf_provider: None,
             pdf_doc: PdfDocumentState::default(),
             pdf_cache: PdfTextureCache::default(),
@@ -107,6 +141,106 @@ impl RnoteApp {
             dragging_selection: false,
             selection_drag_total: (0.0, 0.0),
             ios_queue: StylusEventQueue::default(),
+            extra_tabs: vec![BackgroundTab {
+                title: "New Document".to_owned(),
+                subtitle: "Draft".to_owned(),
+                document: Document::new(),
+                transform: CanvasTransform::default(),
+                selected_strokes: Vec::new(),
+                pdf_provider: None,
+                pdf_doc: PdfDocumentState::default(),
+            }],
+            active_tab: 0,
+            loaders_installed: false,
+        }
+    }
+
+    /// Returns total open tab count.
+    #[must_use]
+    pub fn tab_count(&self) -> usize {
+        self.extra_tabs.len()
+    }
+
+    /// Returns the index of the active tab.
+    #[must_use]
+    pub fn active_tab_index(&self) -> usize {
+        self.active_tab
+    }
+
+    /// Returns the title of tab `idx`.
+    #[must_use]
+    pub fn tab_title(&self, idx: usize) -> &str {
+        if idx == self.active_tab {
+            &self.active_title
+        } else {
+            self.extra_tabs
+                .get(idx)
+                .map_or("Untitled", |t| t.title.as_str())
+        }
+    }
+
+    /// Adds a display-only or interactive background tab (useful for multi-tab workspace setup).
+    pub fn add_tab_label(&mut self, title: impl Into<String>, subtitle: impl Into<String>) {
+        let mut doc = Document::new();
+        doc.paper.layout = DocumentLayout::a4_vertical();
+        self.extra_tabs.push(BackgroundTab {
+            title: title.into(),
+            subtitle: subtitle.into(),
+            document: doc,
+            transform: CanvasTransform::default(),
+            selected_strokes: Vec::new(),
+            pdf_provider: None,
+            pdf_doc: PdfDocumentState::default(),
+        });
+    }
+
+    /// Opens and switches to a brand-new blank tab.
+    pub fn add_new_tab(&mut self) {
+        let num = self.extra_tabs.len() + 1;
+        self.add_tab_label(format!("Document {num}"), "Draft");
+        self.switch_tab(self.extra_tabs.len() - 1);
+    }
+
+    /// Switches the active tab index, preserving current document state.
+    pub fn switch_tab(&mut self, new_idx: usize) {
+        if new_idx >= self.extra_tabs.len() || new_idx == self.active_tab {
+            return;
+        }
+        self.swap_active_tab_storage(self.active_tab);
+        self.active_tab = new_idx;
+        self.swap_active_tab_storage(self.active_tab);
+        self.mesh_cache = StrokeMeshCache::default();
+        self.pdf_cache = PdfTextureCache::default();
+    }
+
+    fn swap_active_tab_storage(&mut self, idx: usize) {
+        let Some(slot) = self.extra_tabs.get_mut(idx) else {
+            return;
+        };
+        std::mem::swap(&mut self.active_title, &mut slot.title);
+        std::mem::swap(&mut self.active_subtitle, &mut slot.subtitle);
+        std::mem::swap(&mut self.document, &mut slot.document);
+        std::mem::swap(&mut self.transform, &mut slot.transform);
+        std::mem::swap(&mut self.selected_strokes, &mut slot.selected_strokes);
+        std::mem::swap(&mut self.pdf_provider, &mut slot.pdf_provider);
+        std::mem::swap(&mut self.pdf_doc, &mut slot.pdf_doc);
+    }
+
+    /// Toggles dark/light paper theme and updates default paper color accordingly.
+    pub fn toggle_dark_mode(&mut self) {
+        self.dark_mode = !self.dark_mode;
+        if self.dark_mode {
+            self.document.paper.background = Color::PAPER_DARK;
+            self.document.paper.grid_color = Color::new(0.45, 0.50, 0.60, 0.55);
+            if self.active_color == Color::BLACK {
+                self.active_color = Color::new(0.95, 0.96, 0.98, 1.0);
+            }
+        } else {
+            self.document.paper.background = Color::PAPER_LIGHT;
+            self.document.paper.grid_color = Color::new(0.76, 0.80, 0.86, 0.55);
+            if self.active_color == Color::new(0.95, 0.96, 0.98, 1.0) {
+                self.active_color = Color::BLACK;
+            }
         }
     }
 
@@ -131,18 +265,27 @@ impl RnoteApp {
         }
     }
 
-    /// Renders the UI and handles canvas input inside an [`egui::Context`].
+    /// Renders the Rnote-faithful UI and handles canvas input inside an [`egui::Context`].
     pub fn ui(&mut self, ctx: &egui::Context) {
+        if !self.loaders_installed {
+            egui_extras::install_image_loaders(ctx);
+            self.loaders_installed = true;
+        }
         theme::apply_theme(ctx, self.dark_mode);
         self.drain_ios_events();
         self.handle_shortcuts(ctx);
 
-        let bg = if matches!(
+        let _header_bottom = toolbar::draw_headerbar(self, ctx);
+        let _tabs_bottom = toolbar::draw_tabs_bar(self, ctx);
+        toolbar::draw_left_sidebar(self, ctx);
+
+        let surround_bg = if matches!(
             self.document.paper.layout,
             DocumentLayout::ContinuousVerticalPages { .. }
-        ) {
+        ) || !self.pdf_doc.pages.is_empty()
+        {
             if self.dark_mode {
-                egui::Color32::from_rgb(20, 22, 26)
+                egui::Color32::from_rgb(24, 26, 30)
             } else {
                 egui::Color32::from_rgb(225, 228, 232)
             }
@@ -150,29 +293,45 @@ impl RnoteApp {
             theme::to_egui_color(self.document.paper.background)
         };
 
+        let mut canvas_rect = ctx.screen_rect();
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(bg))
+            .frame(egui::Frame::NONE.fill(surround_bg))
             .show(ctx, |ui| {
                 let rect = ui.available_rect_before_wrap();
+                canvas_rect = rect;
                 let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
                 let painter = ui.painter_at(rect);
 
-                draw_document_pages(
+                let page_clips = if self.pdf_doc.pages.is_empty() {
+                    draw_document_pages(
+                        &painter,
+                        rect,
+                        &self.transform,
+                        &self.document.paper,
+                        self.dark_mode,
+                    )
+                } else {
+                    Vec::new()
+                };
+                draw_grid(
                     &painter,
                     rect,
                     &self.transform,
                     &self.document.paper,
-                    self.dark_mode,
+                    &page_clips,
                 );
-                draw_grid(&painter, rect, &self.transform, &self.document.paper);
+                if self.pdf_doc.pages.is_empty() {
+                    draw_origin_indicator(&painter, &self.transform, &self.document.paper);
+                }
                 self.draw_pdf_pages(ctx, &painter, rect);
                 self.handle_canvas_pointer(ui, &response);
                 self.draw_strokes(&painter, rect);
                 self.draw_overlays(&painter);
             });
 
-        self.draw_top_toolbar(ctx);
-        self.draw_bottom_hud(ctx);
+        toolbar::draw_color_picker_pill(self, ctx, canvas_rect);
+        toolbar::draw_pen_options_sidebar(self, ctx, canvas_rect);
+        toolbar::draw_pen_picker_pill(self, ctx, canvas_rect);
     }
 
     fn drain_ios_events(&mut self) {
@@ -406,10 +565,10 @@ impl RnoteApp {
             let sr = self.transform.world_rect_to_screen(page.world_rect);
             painter.rect_filled(
                 sr.translate(egui::vec2(3.0, 4.0)),
-                3.0,
+                2.0,
                 egui::Color32::from_black_alpha(40),
             );
-            painter.rect_filled(sr, 2.0, egui::Color32::WHITE);
+            painter.rect_filled(sr, 0.0, egui::Color32::WHITE);
 
             if let Ok(tex_id) = self.pdf_cache.get_or_render(
                 ctx,
@@ -427,7 +586,7 @@ impl RnoteApp {
             }
             painter.rect_stroke(
                 sr,
-                2.0,
+                0.0,
                 egui::Stroke::new(1.0_f32, egui::Color32::from_gray(180)),
                 egui::StrokeKind::Outside,
             );
@@ -463,186 +622,43 @@ impl RnoteApp {
                 .collect();
             painter.add(egui::Shape::line(
                 pts,
-                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(56, 132, 244)),
+                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(53, 132, 228)),
             ));
         }
         if let Some(bounds) = self.document.combined_bounds(&self.selected_strokes) {
-            let sr = self.transform.world_rect_to_screen(bounds).expand(6.0);
+            let sr = self.transform.world_rect_to_screen(bounds).expand(8.0);
+            let sel_blue = egui::Color32::from_rgb(53, 132, 228);
             painter.rect_stroke(
                 sr,
-                4.0,
-                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(56, 132, 244)),
+                0.0,
+                egui::Stroke::new(1.5_f32, sel_blue),
                 egui::StrokeKind::Outside,
             );
+            // Rnote-style corner resize handles + right-edge rotation handle
+            let handle_fill = if self.dark_mode {
+                egui::Color32::from_rgb(36, 36, 40)
+            } else {
+                egui::Color32::WHITE
+            };
+            for corner in [
+                sr.left_top(),
+                sr.right_top(),
+                sr.left_bottom(),
+                sr.right_bottom(),
+            ] {
+                let h = egui::Rect::from_center_size(corner, egui::vec2(10.0, 10.0));
+                painter.rect_filled(h, 1.0, handle_fill);
+                painter.rect_stroke(
+                    h,
+                    1.0,
+                    egui::Stroke::new(1.6_f32, sel_blue),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            let rot_pos = egui::pos2(sr.right(), sr.center().y);
+            painter.circle_filled(rot_pos, 5.5, handle_fill);
+            painter.circle_stroke(rot_pos, 5.5, egui::Stroke::new(1.6_f32, sel_blue));
         }
-    }
-
-    fn draw_top_toolbar(&mut self, ctx: &egui::Context) {
-        egui::Area::new(egui::Id::new("top_toolbar"))
-            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 12.0))
-            .show(ctx, |ui| {
-                theme::floating_pill_frame(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if ui
-                            .selectable_label(
-                                self.input.active_tool == ActiveTool::Pen
-                                    && self.active_preset != BrushPreset::Highlighter,
-                                "Pen",
-                            )
-                            .clicked()
-                        {
-                            self.input.active_tool = ActiveTool::Pen;
-                            if self.active_preset == BrushPreset::Highlighter {
-                                self.active_preset = BrushPreset::FountainPen;
-                                self.active_color = Color::BLACK;
-                            }
-                        }
-                        if ui
-                            .selectable_label(
-                                self.input.active_tool == ActiveTool::Pen
-                                    && self.active_preset == BrushPreset::Highlighter,
-                                "Marker",
-                            )
-                            .clicked()
-                        {
-                            self.input.active_tool = ActiveTool::Pen;
-                            self.active_preset = BrushPreset::Highlighter;
-                            self.active_color = Color::HIGHLIGHTER_YELLOW;
-                            self.active_width = 16.0;
-                        }
-                        ui.selectable_value(
-                            &mut self.input.active_tool,
-                            ActiveTool::Eraser,
-                            "Eraser",
-                        );
-                        ui.selectable_value(
-                            &mut self.input.active_tool,
-                            ActiveTool::Lasso,
-                            "Lasso",
-                        );
-                        ui.selectable_value(
-                            &mut self.input.active_tool,
-                            ActiveTool::Shape(ShapeToolMode::Rectangle),
-                            "Rect",
-                        );
-                        ui.selectable_value(
-                            &mut self.input.active_tool,
-                            ActiveTool::Shape(ShapeToolMode::Arrow),
-                            "Arrow",
-                        );
-                        ui.separator();
-
-                        for (label, swatch) in [
-                            ("Blk", Color::BLACK),
-                            ("Blu", Color::BLUE),
-                            ("Red", Color::RED),
-                            ("Grn", Color::GREEN),
-                        ] {
-                            let c32 = theme::to_egui_color(swatch);
-                            let btn = egui::Button::new(
-                                egui::RichText::new(label).color(egui::Color32::WHITE),
-                            )
-                            .fill(c32)
-                            .min_size(egui::vec2(28.0, 20.0));
-                            if ui.add(btn).clicked() {
-                                if !self.selected_strokes.is_empty() {
-                                    self.document
-                                        .recolor_strokes(&self.selected_strokes, swatch);
-                                } else {
-                                    self.active_color = swatch;
-                                }
-                            }
-                        }
-
-                        ui.separator();
-                        if ui.button("Undo").clicked() {
-                            self.document.undo();
-                            self.selected_strokes.clear();
-                        }
-                        if ui.button("Redo").clicked() {
-                            self.document.redo();
-                            self.selected_strokes.clear();
-                        }
-                    });
-                });
-            });
-    }
-
-    fn draw_bottom_hud(&mut self, ctx: &egui::Context) {
-        egui::Area::new(egui::Id::new("bottom_hud"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-12.0, -12.0))
-            .show(ctx, |ui| {
-                theme::floating_pill_frame(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if !self.pdf_doc.pages.is_empty() {
-                            let center_world =
-                                self.transform.screen_to_world(ctx.screen_rect().center());
-                            let current_page = self.pdf_doc.page_at_y(center_world.y).unwrap_or(0);
-                            if ui.button("<").clicked() && current_page > 0 {
-                                self.jump_to_pdf_page(current_page - 1, ctx.screen_rect().size());
-                            }
-                            ui.label(format!(
-                                "Page {}/{}",
-                                current_page + 1,
-                                self.pdf_doc.pages.len()
-                            ));
-                            if ui.button(">").clicked()
-                                && current_page + 1 < self.pdf_doc.pages.len()
-                            {
-                                self.jump_to_pdf_page(current_page + 1, ctx.screen_rect().size());
-                            }
-                            ui.separator();
-                        }
-
-                        let zoom_pct = (self.transform.zoom * 100.0).round() as u32;
-                        if ui.button(format!("{zoom_pct}%")).clicked() {
-                            self.transform.zoom = 1.0;
-                        }
-                        ui.separator();
-                        let grid_label = match self.document.paper.grid_style {
-                            GridStyle::None => "Blank",
-                            GridStyle::Lined => "Lined",
-                            GridStyle::Square => "Square",
-                            GridStyle::Dots => "Dots",
-                            GridStyle::IsometricGrid => "IsoGrid",
-                            GridStyle::IsometricDots => "IsoDots",
-                        };
-                        if ui.button(grid_label).clicked() {
-                            self.document.paper.grid_style = match self.document.paper.grid_style {
-                                GridStyle::Square => GridStyle::Lined,
-                                GridStyle::Lined => GridStyle::Dots,
-                                GridStyle::Dots => GridStyle::IsometricGrid,
-                                GridStyle::IsometricGrid => GridStyle::IsometricDots,
-                                GridStyle::IsometricDots => GridStyle::None,
-                                GridStyle::None => GridStyle::Square,
-                            };
-                        }
-                        let layout_label = match self.document.paper.layout {
-                            DocumentLayout::Infinite => "Infinite",
-                            DocumentLayout::ContinuousVerticalPages { .. } => "A4 Pages",
-                        };
-                        if ui.button(layout_label).clicked() {
-                            self.document.paper.layout = match self.document.paper.layout {
-                                DocumentLayout::Infinite => DocumentLayout::a4_vertical(),
-                                DocumentLayout::ContinuousVerticalPages { .. } => {
-                                    DocumentLayout::Infinite
-                                }
-                            };
-                        }
-                        if ui
-                            .button(if self.dark_mode { "Light" } else { "Dark" })
-                            .clicked()
-                        {
-                            self.dark_mode = !self.dark_mode;
-                            self.document.paper.background = if self.dark_mode {
-                                Color::PAPER_DARK
-                            } else {
-                                Color::PAPER_LIGHT
-                            };
-                        }
-                    });
-                });
-            });
     }
 }
 
@@ -681,24 +697,24 @@ mod tests {
         harness.run();
         assert_eq!(harness.state().input.active_tool, ActiveTool::Eraser);
 
-        harness.get_by_label("Lasso").click();
+        harness.get_by_label("Selector").click();
         harness.run();
         assert_eq!(harness.state().input.active_tool, ActiveTool::Lasso);
 
-        harness.get_by_label("Rect").click();
+        harness.get_by_label("Shaper").click();
         harness.run();
         assert_eq!(
             harness.state().input.active_tool,
             ActiveTool::Shape(ShapeToolMode::Rectangle)
         );
 
-        harness.get_by_label("Pen").click();
+        harness.get_by_label("Brush").click();
         harness.run();
         assert_eq!(harness.state().input.active_tool, ActiveTool::Pen);
     }
 
     #[test]
-    fn hud_controls_undo_redo_grid_cycle_and_zoom_reset() {
+    fn hud_controls_undo_redo_sidebar_and_tabs_work() {
         let mut app = RnoteApp::new();
         app.transform.zoom = 2.0;
         app.document.add_stroke(Stroke::new(
@@ -720,20 +736,27 @@ mod tests {
         harness.run();
         assert_eq!(harness.state().document.stroke_count(), 1);
 
-        harness.get_by_label("200%").click();
+        harness.get_by_label("Show/Hide Document Sidebar").click();
         harness.run();
-        assert!((harness.state().transform.zoom - 1.0).abs() < f32::EPSILON);
+        assert!(harness.state().sidebar_open);
 
-        harness.get_by_label("Square").click();
+        harness.get_by_label("Lines").click();
         harness.run();
-        assert_eq!(harness.state().document.paper.grid_style, GridStyle::Lined);
+        assert_eq!(
+            harness.state().document.paper.grid_style,
+            ink_core::GridStyle::Lined
+        );
 
         harness.get_by_label("Infinite").click();
         harness.run();
         assert!(matches!(
             harness.state().document.paper.layout,
-            DocumentLayout::ContinuousVerticalPages { .. }
+            DocumentLayout::Infinite
         ));
+
+        harness.get_by_label("New Tab").click();
+        harness.run();
+        assert_eq!(harness.state().tab_count(), 2);
     }
 
     #[test]

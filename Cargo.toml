@@ -34,8 +34,7 @@ anyhow = "1.0"
 approx = "0.5"
 eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "wayland", "x11"] }
 egui = "0.31"
-# Planned for Milestone 3 (SVG toolbar icons):
-# egui_extras = { version = "0.31", features = ["svg", "image"] }
+egui_extras = { version = "0.31", features = ["svg"] }
 egui_kittest = { version = "0.31", features = ["wgpu", "snapshot"] }
 flate2 = "1.1"
 hayro = "0.8"

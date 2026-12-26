@@ -14,28 +14,28 @@
 
 All screenshots below are **automatically rendered by the test suite** (`crates/ink-ui/tests/screenshots.rs`) via `egui_kittest` + `wgpu` and verified on every `just test` run to catch visual regressions.
 
-### 1. Light Paper, Variable-Width Fountain Pen, Highlighter & Shapes (`100%`)
-*Pressure-tapered fountain pen over semi-transparent yellow highlighter, blue fineliner, red Rectangle, green Arrow, floating top toolbar with color swatches, and bottom-right HUD.*
+### 1. Overview Mode — Rnote-Style Tabs, Color Picker, Pen Sidebar, Pen Picker & Imported `.rnote` Notes
+*Libadwaita-inspired HeaderBar (`overview`), multi-tab strip, top-center Color Picker pill, left vertical Pen Options pill (width stepper + 3 preset dots), bottom-center SVG Pen Picker pill, green `(0, 0)` origin `×`, and strokes imported from upstream `tests/fixtures/v0-15-0-test.rnote`.*
 
-![Light Square Grid Ink](screenshots/01_light_square_grid_ink.png)
+![Overview Light Mode](screenshots/01_light_square_grid_ink.png)
 
-### 2. Dark Paper Mode & Dot Grid (`100%`)
-*Dark-mode paper background with adaptive dot grid and dark floating HUDs.*
+### 2. Dark Theme & Selection Box (`lecture_note_1`)
+*Dark Adwaita theme, square grid page, geometric shapes & strokes inside Rnote-style blue selection box with corner resize handles + right-edge rotation handle, and right-edge Selector options pill.*
 
-![Dark Dot Grid Ink](screenshots/02_dark_dot_grid_ink.png)
+![Dark Selection Mode](screenshots/02_dark_dot_grid_ink.png)
 
-### 3. Lined Paper, Zoomed Canvas (`175%`) & Split Eraser
-*Camera zoomed to 175% with lined paper, `Eraser` active, and a stroke cleanly split into two halves at the eraser contact point.*
+### 3. Focus Mode, Lined Page & Split Eraser (`lecture_note_2`)
+*Focus Mode hides tabs and floating overlays for distraction-free writing on a lined A4 page, demonstrating `erase_at` splitting a stroke cleanly in two.*
 
-![Lined Zoomed Canvas](screenshots/03_lined_zoomed_canvas.png)
+![Focus Mode Lined Canvas](screenshots/03_lined_zoomed_canvas.png)
 
-### 4. Isometric Grid, A4 Vertical Pages & Lasso Selection
-*Continuous vertical A4 study pages with drop shadows over isometric grid, plus `Lasso` selection bounding box around selected ink and ellipse strokes.*
+### 4. Collapsible Document Settings Sidebar & Isometric Grid (`document_settings`)
+*Left Document Settings sidebar (`Page Format`, `Pattern`, `Light/Dark Paper`) alongside an isometric-grid A4 page.*
 
-![Isometric A4 Lasso Selection](screenshots/04_isometric_a4_lasso_selection.png)
+![Document Settings Sidebar](screenshots/04_isometric_a4_lasso_selection.png)
 
-### 5. Multi-Page PDF Study Mode (`Page 1/3`)
-*Stacked PDF textbook page rendered via `PdfProvider` + `PdfTextureCache` with highlighter and arrow annotations and floating `Page 1/3` navigation HUD.*
+### 5. Multi-Page PDF Study Mode (`pdf_annotation`)
+*PDF textbook page rendered via `PdfProvider` + `PdfTextureCache` with highlighter and arrow annotations and sidebar `Page 1 / 3` navigation.*
 
 ![PDF Study Mode](screenshots/05_pdf_study_mode.png)
 
@@ -45,8 +45,8 @@ All screenshots below are **automatically rendered by the test suite** (`crates/
 
 | Milestone / Area | Implemented & Verified Behavior | Automated Test Coverage |
 | :--- | :--- | :--- |
-| **Pure-Rust Engine (`ink-core`)** | `Stroke` smoothing, `ShapeKind` (`Line`, `Rectangle`, `Ellipse`, `Arrow`), `rstar` `SpatialIndex`, `Document` undo/redo stacks (add, remove, split-erase, lasso translate/recolor with key-stable history), `.inkbook` save/load, `.rnote` v0.15 import | 20 pure-core tests + 2 `hayro-pdf` tests (unit + `proptest` + real `tests/fixtures/v0-15-0-test.rnote` import) |
-| **Infinite Canvas & Grids (`ink-ui`)** | Cursor-anchored zoom (`10%`–`800%`), pan, A4 vertical page layout, adaptive grids (`Blank`, `Lined`, `Square`, `Dots`, `IsometricGrid`, `IsometricDots`) | `screen_world_round_trip_and_cursor_anchor`, `toolbar_switches_tools_headlessly`, `hud_controls_undo_redo_grid_cycle_and_zoom_reset` |
+| **Pure-Rust Engine (`ink-core`)** | `Stroke` smoothing, `ShapeKind` (`Line`, `Rectangle`, `Ellipse`, `Arrow`), `rstar` `SpatialIndex`, `Document` undo/redo stacks (add, remove, split-erase, lasso translate/recolor with key-stable history), `.inkbook` save/load, `.rnote` v0.15 import | 20 pure-core tests + 2 `hayro-pdf` tests (unit + `proptest` + `tests/fixtures/v0-15-0-test.rnote` import) |
+| **Rnote-Style UI, Grids & AccessKit (`ink-ui`)** | HeaderBar, multi-tab strip, Focus Mode, collapsible Document Settings sidebar, Color Picker pill, contextual vertical PenOptions pill, SVG Pen Picker pill (29 Rnote SVG icons), A4 & Infinite layouts, adaptive/isometric grids | `screen_world_round_trip_and_cursor_anchor`, `toolbar_switches_tools_headlessly`, `hud_controls_undo_redo_sidebar_and_tabs_work` |
 | **GPU Mesh Tessellation & Caching** | Variable-width pressure-tapered fountain pen ribbons + shapes via `lyon` + world-space `StrokeMeshCache` | `tessellated_mesh_has_valid_indices_and_finite_vertices`, `tessellated_single_point_dot_has_valid_mesh`, `tessellated_shapes_produce_valid_meshes`, `empty_stroke_tessellates_to_empty_mesh`, `stroke_mesh_cache_reuses_and_transforms_vertices` |
 | **Input, Palm Rejection & Tablet Bridges** | Stylus vs. two-finger touch palm rejection, 240Hz `StylusEventQueue`, iPadOS C-ABI + `PDFKit` (`apps/ios/xcode-host/`) & Android `GameActivity` S-Pen/USI + `hayro` (`apps/android/android-host/`) | `palm_touch_is_rejected_while_stylus_is_active`, `stylus_queue_buffers_and_drains_in_order`, `ios_stylus_samples_commit_stroke_headlessly`, `ffi_stylus_push_is_queued_for_app`, `ios_pdf_provider_invokes_callback`, `ios_pdf_provider_reports_out_of_bounds_and_callback_failure`, `android_stylus_and_touch_events_queue_cleanly`, `android_app_rejects_invalid_pdf_gracefully` |
 | **PDF Study Mode (`hayro` + `PdfTextureCache`)** | Quantized zoom-bucket texture cache with distance/LRU eviction + pure-Rust `hayro` PDF rasterization (shared by Desktop & Android) | `zoom_buckets_quantize_smoothly`, `cache_evicts_distant_pages_and_respects_budget`, `hayro_renders_minimal_pdf_page_to_rgba`, `hayro_reports_out_of_bounds_and_zero_dimensions` |
