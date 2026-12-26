@@ -33,6 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Added shape `fill_color: Option<Color>`, inline Typewriter text blocks (`Stroke::new_text`), `BrushPreset::Textured`, undoable `Document::clear()` and `Document::insert_vertical_space(...)` in `ink-core`.
   - Wired all previously inactive HeaderBar & overlay controls: working `Save`, `CanvasMenu` popover (Zoom `-`/`100%`/`+`/Fit Width, Touch Drawing, Block Pinch Zoom, Origin indicator toggle, Return to Origin, Clear Document), `MiscMenu` App Menu (Theme, New Tab, Open, Import PDF, Save, Save As, Focus Mode), per-tab `×` close buttons, custom RGBA Color Wheel popover, Fill Color bucket toggle on shapes, Eraser size stepper/dots, Typewriter inline canvas editor + font-size stepper, Tools sidebar (`VerticalSpace`, `Zoom`, `Laser`), and `Grid Spacing` / `Workspace & Input` sidebar cards.
   - Wired pure-Rust desktop native file dialogs (`rfd` with XDG Desktop Portal on Linux) in `apps/desktop` for `.inkbook`, `.rnote`, and `.pdf` Open/Save/Import.
+- **Autonomous Multi-Agent & QA Governance (`AGENTS.md`, `.agents/rules/rnote-egui.md`, `.antigravity/rules.md`, `.agents/skills/qa-reviewer/SKILL.md`):**
+  - Codified mandatory subagent orchestration (`qa-reviewer`, `research`, worker subagents), structured cross-agent feedback contracts, and autonomous auto-fix + full pipeline re-verification loops for all future AI development sessions.
 - GNU GPL v3.0 `LICENSE` matching upstream `flxzt/rnote` (`GPL-3.0-or-later`), `CREDITS.md`, `docs/showcase.md`, `docs/screenshots/*.png`, and `qa-reviewer` workspace skill.
 
 ### Fixed

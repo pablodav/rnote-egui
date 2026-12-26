@@ -32,8 +32,14 @@ Run every command below and NEVER weaken assertions, add `#[ignore]`, or disable
 1. Confirm `LICENSE` (GPL-3.0), `CREDITS.md` (upstream `flxzt/rnote` authors), and the AI/vibe-coding end-user transparency note remain intact.
 2. Confirm `crates/ink-core` has zero `egui`/`wgpu`/OS dependencies and `#![warn(missing_docs)]` remains clean.
 
-## 4. Autonomous Feedback & Auto-Fix Loop
-If any test, lint, visual check, or doc check fails:
-1. Record concrete feedback (file, line, root cause).
-2. Auto-fix the bug, missing test coverage, stale screenshot, or missing doc/changelog entry directly.
-3. Re-run the entire Section 1 pipeline from start to finish until every check exits `0`.
+## 4. Subagent Spawning & Feedback Contract
+1. Future sessions MUST run QA in a dedicated `qa-reviewer` subagent (e.g., via `define_subagent` + `invoke_subagent` or equivalent multi-agent runner), independent from the coding pass.
+2. When `qa-reviewer` has write access enabled (`EnableWriteTools: true`), it fixes lint/format/doc/test gaps directly when isolated, OR sends structured feedback (`file`, `line`, `failing check`, `root cause`, `required fix`) back to the coordinating / implementing agent via `send_message` so the author agent auto-fixes the implementation.
+3. For large multi-crate tasks, also encourage parallel worker subagents per crate (`ink-core`, `ink-ui`, `apps/*`) with `qa-reviewer` acting as the mandatory merge gate before committing.
+
+## 5. Autonomous Feedback & Auto-Fix Loop
+If any test, lint, visual check, boundary audit, or doc check fails:
+1. Record concrete feedback (`file`, `line`, `root cause`, `exact fix needed`).
+2. Auto-fix the bug, missing test coverage, stale screenshot, or missing doc/changelog entry directly (or trigger the implementing agent to fix and notify `qa-reviewer`).
+3. Re-run the entire Section 1 pipeline from start to finish until every check exits `0` cleanly.
+4. Report exact commands run, exact test counts across every workspace crate, and confirm zero skipped or weakened tests.

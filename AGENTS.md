@@ -62,13 +62,23 @@ Run these before committing or opening a PR:
 | Android cross-compile check | `just check-android` |
 | Launch desktop app | `just run` |
 
-## 5. Mandatory QA & Test-Reviewer Loop
+## 5. Mandatory Subagent Orchestration, Feedback & Auto-Fix Loop
 
-Before declaring any task complete:
+Because changes in this repository are AI-driven and validated from an end-user perspective, single-pass self-checks are **never sufficient**. Future AI sessions MUST operate as an orchestrated multi-agent loop:
+
+### Subagent Roles
+1. **Implementing Agent(s) (Primary or delegated worker subagents):** Implement features, engine logic, UI controls, platform bridges, automated unit/UI tests, `CHANGELOG.md`, and `docs/showcase.md` updates inside strict crate boundaries.
+2. **Research Subagent (`research`):** Use read-only research subagents when comparing upstream `../rnote` implementations or surveying multiple crates before large refactors.
+3. **Autonomous QA & Test Reviewer (`qa-reviewer` subagent):** On EVERY milestone or code/UI change, future AI sessions MUST define/spawn a `qa-reviewer` subagent following `.agents/skills/qa-reviewer/SKILL.md` (using `define_subagent` + `invoke_subagent`, granting `EnableWriteTools: true` when autonomous auto-fixing is desired, or routing fixes back to the implementing agent).
+
+### Closed-Loop Feedback & Auto-Fix Protocol
 1. **`ink-core` changes** must include unit tests (`#[cfg(test)]`) and/or `proptest` invariants covering transforms, `rstar` spatial queries, undo/redo equivalence, or storage round-trips.
 2. **`ink-ui` changes** must include tessellation/input unit tests, `egui_kittest` interaction tests, and visual snapshot tests in `crates/ink-ui/tests/screenshots.rs`.
-3. **Spawn / Run the QA Reviewer (`.agents/skills/qa-reviewer/SKILL.md`):**
-   - Independently run `just fmt-check`, `just lint`, `just test`, `just deny`, `just build`, `just check-ios`, and `just check-android`.
-   - Verify `CHANGELOG.md`, `docs/showcase.md`, `docs/screenshots/*.png`, `LICENSE`, and `CREDITS.md` are up to date.
-   - Provide feedback and **auto-fix** any failing checks, lints, or stale screenshots/docs before finishing.
-   - **Never weaken or skip tests** to make CI pass.
+3. **Spawn `qa-reviewer` to independently audit everything:**
+   - Run `just fmt-check`, `just lint`, `just test`, `just deny`, `just build`, `just check-ios`, and `just check-android`.
+   - Audit for zero `.unwrap()` / `.expect()` / `panic!()` in non-test production code and zero banned/UI dependencies in `crates/ink-core`.
+   - Visually inspect every generated PNG in `docs/screenshots/` and verify `CHANGELOG.md`, `docs/showcase.md`, `LICENSE`, and `CREDITS.md` match the verified state.
+4. **Feedback & Auto-Fix Exchange:**
+   - If `qa-reviewer` finds any bug, missing test, Clippy/typos/YAML warning, layout glitch, or stale screenshot/doc, it MUST issue structured feedback (`file`, `line`, `root cause`, `exact required fix`) and either **auto-fix** directly or send that feedback back (`send_message` / structured report) to the implementing agent to fix immediately.
+   - Re-run the full QA pipeline from start to finish after every auto-fix until **every check exits `0` with zero failures**.
+   - **Never weaken assertions, delete failing tests, add `#[ignore]`, or suppress Clippy lints** to pass QA.
