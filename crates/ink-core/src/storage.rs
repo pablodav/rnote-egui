@@ -113,4 +113,38 @@ mod tests {
         let err = load_inkbook(b"not-gzip-data").unwrap_err();
         assert!(matches!(err, StorageError::Compression(_)));
     }
+
+    #[test]
+    fn unsupported_major_version_returns_error() {
+        let json = serde_json::json!({
+            "version": "1.0.0",
+            "document": Document::new(),
+        });
+        let payload = serde_json::to_vec(&json).expect("serialize wrapper");
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&payload).expect("gzip write");
+        let bytes = encoder.finish().expect("gzip finish");
+
+        let err = load_inkbook(&bytes).unwrap_err();
+        assert!(matches!(
+            err,
+            StorageError::UnsupportedVersion(v) if v == semver::Version::new(1, 0, 0)
+        ));
+    }
+
+    #[test]
+    fn probe_rnote_bytes_reads_version_and_data() {
+        let json = serde_json::json!({
+            "version": "0.11.0",
+            "data": { "engine": { "strokes": [] } }
+        });
+        let payload = serde_json::to_vec(&json).expect("serialize probe payload");
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&payload).expect("gzip write");
+        let bytes = encoder.finish().expect("gzip finish");
+
+        let probe = probe_rnote_bytes(&bytes).expect("probe should succeed");
+        assert_eq!(probe.version, semver::Version::new(0, 11, 0));
+        assert!(probe.data.is_object());
+    }
 }

@@ -109,4 +109,30 @@ mod tests {
             assert!(v.pos.x.is_finite() && v.pos.y.is_finite());
         }
     }
+
+    #[test]
+    fn tessellated_single_point_dot_has_valid_mesh() {
+        let stroke = Stroke::new(
+            vec![StrokePoint::new(12.0, 24.0, 0.6, 0.0)],
+            Color::BLACK,
+            6.0,
+            BrushPreset::Fineliner,
+        );
+        let mesh = tessellate_stroke(&stroke, &CanvasTransform::default());
+        assert!(!mesh.is_empty());
+        assert_eq!(mesh.indices.len() % 3, 0);
+        for &idx in &mesh.indices {
+            assert!((idx as usize) < mesh.vertices.len());
+        }
+        for v in &mesh.vertices {
+            assert!(v.pos.x.is_finite() && v.pos.y.is_finite());
+        }
+    }
+
+    #[test]
+    fn empty_stroke_tessellates_to_empty_mesh() {
+        let stroke = Stroke::new(vec![], Color::BLACK, 4.0, BrushPreset::FountainPen);
+        let mesh = tessellate_stroke(&stroke, &CanvasTransform::default());
+        assert!(mesh.is_empty());
+    }
 }

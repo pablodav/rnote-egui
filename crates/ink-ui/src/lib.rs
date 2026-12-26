@@ -236,5 +236,55 @@ mod tests {
         harness.get_by_label("Eraser").click();
         harness.run();
         assert_eq!(harness.state().input.active_tool, ActiveTool::Eraser);
+
+        harness.get_by_label("Lasso").click();
+        harness.run();
+        assert_eq!(harness.state().input.active_tool, ActiveTool::Lasso);
+
+        harness.get_by_label("Pen").click();
+        harness.run();
+        assert_eq!(harness.state().input.active_tool, ActiveTool::Pen);
+    }
+
+    #[test]
+    fn hud_controls_undo_redo_grid_cycle_and_zoom_reset() {
+        let mut app = RnoteApp::new();
+        app.transform.zoom = 2.0;
+        app.document.add_stroke(Stroke::new(
+            vec![StrokePoint::new(0.0, 0.0, 0.5, 0.0)],
+            Color::BLACK,
+            3.0,
+            BrushPreset::Fineliner,
+        ));
+
+        let mut harness = Harness::new_state(|ctx, app: &mut RnoteApp| app.ui(ctx), app);
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 1);
+
+        harness.get_by_label("Undo").click();
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 0);
+
+        harness.get_by_label("Redo").click();
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 1);
+
+        harness.get_by_label("200%").click();
+        harness.run();
+        assert!((harness.state().transform.zoom - 1.0).abs() < f32::EPSILON);
+
+        assert_eq!(harness.state().document.paper.grid_style, GridStyle::Square);
+        harness.get_by_label("Square").click();
+        harness.run();
+        assert_eq!(harness.state().document.paper.grid_style, GridStyle::Lined);
+        harness.get_by_label("Lined").click();
+        harness.run();
+        assert_eq!(harness.state().document.paper.grid_style, GridStyle::Dots);
+        harness.get_by_label("Dots").click();
+        harness.run();
+        assert_eq!(harness.state().document.paper.grid_style, GridStyle::None);
+        harness.get_by_label("Blank").click();
+        harness.run();
+        assert_eq!(harness.state().document.paper.grid_style, GridStyle::Square);
     }
 }

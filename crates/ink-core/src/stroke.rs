@@ -191,4 +191,22 @@ mod tests {
         assert_eq!(p_low.pressure, 0.0);
         assert_eq!(p_high.pressure, 1.0);
     }
+
+    #[test]
+    fn translate_shifts_points_and_bounds() {
+        let mut stroke = Stroke::new(
+            vec![
+                StrokePoint::new(0.0, 0.0, 0.5, 0.0),
+                StrokePoint::new(10.0, 20.0, 0.5, 0.1),
+            ],
+            Color::BLACK,
+            4.0,
+            BrushPreset::Fineliner,
+        );
+        let orig_bounds = stroke.bounds();
+        stroke.translate(15.0, -5.0);
+        assert_eq!(stroke.points[0].pos, Point::new(15.0, -5.0));
+        assert_eq!(stroke.points[1].pos, Point::new(25.0, 15.0));
+        assert_eq!(stroke.bounds(), orig_bounds + kurbo::Vec2::new(15.0, -5.0));
+    }
 }

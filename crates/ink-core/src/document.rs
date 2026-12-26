@@ -4,7 +4,7 @@ use crate::spatial::SpatialIndex;
 use crate::stroke::{Color, Stroke, StrokeKey};
 use kurbo::Rect;
 use serde::{Deserialize, Serialize};
-use slotmap::SlotMap;
+use slotmap::{SecondaryMap, SlotMap};
 
 /// Background paper pattern styles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -71,6 +71,10 @@ pub struct Document {
     strokes: SlotMap<StrokeKey, Stroke>,
     draw_order: Vec<StrokeKey>,
     #[serde(skip)]
+    draw_rank: SecondaryMap<StrokeKey, usize>,
+    #[serde(skip)]
+    next_rank: usize,
+    #[serde(skip)]
     spatial: SpatialIndex,
     #[serde(skip)]
     undo_stack: Vec<UndoCommand>,
@@ -92,6 +96,8 @@ impl Document {
             paper: PaperConfig::default(),
             strokes: SlotMap::with_key(),
             draw_order: Vec::new(),
+            draw_rank: SecondaryMap::new(),
+            next_rank: 0,
             spatial: SpatialIndex::new(),
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
@@ -102,13 +108,18 @@ impl Document {
     pub fn rebuild_spatial_index(&mut self) {
         self.spatial
             .rebuild(self.strokes.iter().map(|(k, s)| (k, s.bounds())));
+        self.draw_rank.clear();
+        for (rank, &key) in self.draw_order.iter().enumerate() {
+            self.draw_rank.insert(key, rank);
+        }
+        self.next_rank = self.draw_order.len();
     }
 
     /// Adds a stroke to the document and records an undo command.
     pub fn add_stroke(&mut self, stroke: Stroke) -> StrokeKey {
         let bounds = stroke.bounds();
         let key = self.strokes.insert(stroke.clone());
-        self.draw_order.push(key);
+        self.push_draw_order(key);
         self.spatial.insert(key, bounds);
         self.undo_stack.push(UndoCommand::AddStroke { key, stroke });
         self.redo_stack.clear();
@@ -118,7 +129,7 @@ impl Document {
     /// Removes a stroke by key and records an undo command if it existed.
     pub fn remove_stroke(&mut self, key: StrokeKey) -> Option<Stroke> {
         let stroke = self.strokes.remove(key)?;
-        self.draw_order.retain(|&k| k != key);
+        self.remove_draw_order(key);
         self.spatial.remove(key);
         self.undo_stack.push(UndoCommand::RemoveStroke {
             key,
@@ -136,13 +147,13 @@ impl Document {
         match &cmd {
             UndoCommand::AddStroke { key, .. } => {
                 self.strokes.remove(*key);
-                self.draw_order.retain(|&k| k != *key);
+                self.remove_draw_order(*key);
                 self.spatial.remove(*key);
             }
             UndoCommand::RemoveStroke { stroke, .. } => {
                 let bounds = stroke.bounds();
                 let new_key = self.strokes.insert(stroke.clone());
-                self.draw_order.push(new_key);
+                self.push_draw_order(new_key);
                 self.spatial.insert(new_key, bounds);
                 self.redo_stack.push(UndoCommand::RemoveStroke {
                     key: new_key,
@@ -164,7 +175,7 @@ impl Document {
             UndoCommand::AddStroke { stroke, .. } => {
                 let bounds = stroke.bounds();
                 let new_key = self.strokes.insert(stroke.clone());
-                self.draw_order.push(new_key);
+                self.push_draw_order(new_key);
                 self.spatial.insert(new_key, bounds);
                 self.undo_stack.push(UndoCommand::AddStroke {
                     key: new_key,
@@ -173,7 +184,7 @@ impl Document {
             }
             UndoCommand::RemoveStroke { key, .. } => {
                 if let Some(stroke) = self.strokes.remove(key) {
-                    self.draw_order.retain(|&k| k != key);
+                    self.remove_draw_order(key);
                     self.spatial.remove(key);
                     self.undo_stack
                         .push(UndoCommand::RemoveStroke { key, stroke });
@@ -181,6 +192,17 @@ impl Document {
             }
         }
         true
+    }
+
+    fn push_draw_order(&mut self, key: StrokeKey) {
+        self.draw_order.push(key);
+        self.draw_rank.insert(key, self.next_rank);
+        self.next_rank += 1;
+    }
+
+    fn remove_draw_order(&mut self, key: StrokeKey) {
+        self.draw_order.retain(|&k| k != key);
+        self.draw_rank.remove(key);
     }
 
     /// Returns references to strokes intersecting `viewport`, sorted by layer then draw order.
@@ -191,7 +213,12 @@ impl Document {
             .into_iter()
             .filter_map(|k| self.strokes.get(k).map(|s| (k, s)))
             .collect();
-        items.sort_by_key(|(_, s)| s.layer);
+        items.sort_by_key(|(k, s)| {
+            (
+                s.layer,
+                self.draw_rank.get(*k).copied().unwrap_or(usize::MAX),
+            )
+        });
         items
     }
 
@@ -243,6 +270,68 @@ mod tests {
         assert!(doc.redo());
         assert_eq!(doc.stroke_count(), 1);
         assert!(doc.remove_stroke(k1).is_none()); // key changed on redo re-insert
+    }
+
+    #[test]
+    fn remove_stroke_undo_and_redo_restores_state() {
+        let mut doc = Document::new();
+        let k1 = doc.add_stroke(Stroke::new(
+            vec![StrokePoint::new(5.0, 5.0, 0.5, 0.0)],
+            Color::BLACK,
+            3.0,
+            BrushPreset::Fineliner,
+        ));
+        assert!(doc.remove_stroke(k1).is_some());
+        assert_eq!(doc.stroke_count(), 0);
+        assert!(
+            doc.visible_strokes(Rect::new(-20.0, -20.0, 20.0, 20.0))
+                .is_empty()
+        );
+
+        assert!(doc.undo());
+        assert_eq!(doc.stroke_count(), 1);
+        assert_eq!(
+            doc.visible_strokes(Rect::new(-20.0, -20.0, 20.0, 20.0))
+                .len(),
+            1
+        );
+
+        assert!(doc.redo());
+        assert_eq!(doc.stroke_count(), 0);
+        assert!(
+            doc.visible_strokes(Rect::new(-20.0, -20.0, 20.0, 20.0))
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn visible_strokes_are_sorted_by_layer_then_draw_order() {
+        let mut doc = Document::new();
+        let k_ink_first = doc.add_stroke(Stroke::new(
+            vec![StrokePoint::new(10.0, 10.0, 0.5, 0.0)],
+            Color::BLACK,
+            3.0,
+            BrushPreset::FountainPen,
+        ));
+        let k_highlighter = doc.add_stroke(Stroke::new(
+            vec![StrokePoint::new(0.0, 0.0, 0.5, 0.0)],
+            Color::HIGHLIGHTER_YELLOW,
+            12.0,
+            BrushPreset::Highlighter,
+        ));
+        let k_ink_second = doc.add_stroke(Stroke::new(
+            vec![StrokePoint::new(-10.0, -10.0, 0.5, 0.0)],
+            Color::BLACK,
+            3.0,
+            BrushPreset::Fineliner,
+        ));
+
+        let visible: Vec<StrokeKey> = doc
+            .visible_strokes(Rect::new(-50.0, -50.0, 50.0, 50.0))
+            .into_iter()
+            .map(|(k, _)| k)
+            .collect();
+        assert_eq!(visible, vec![k_highlighter, k_ink_first, k_ink_second]);
     }
 
     proptest! {

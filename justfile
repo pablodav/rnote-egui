@@ -34,9 +34,13 @@ deny:
 test-core:
     @if command -v cargo-nextest >/dev/null 2>&1; then cargo nextest run -p ink-core; else cargo test -p ink-core; fi
 
-# Run all workspace tests (ink-core + ink-ui headless tests)
+# Run all workspace tests (ink-core + ink-ui headless tests + screenshot regression)
 test:
     @if command -v cargo-nextest >/dev/null 2>&1; then cargo nextest run --workspace; else cargo test --workspace; fi
+
+# Regenerate golden screenshots in docs/screenshots/ from headless wgpu tests
+update-screenshots:
+    @if command -v cargo-nextest >/dev/null 2>&1; then UPDATE_SNAPSHOTS=1 cargo nextest run -p ink-ui --test screenshots; else UPDATE_SNAPSHOTS=1 cargo test -p ink-ui --test screenshots; fi
 
 # Generate HTML test coverage report (requires cargo-llvm-cov)
 test-coverage:

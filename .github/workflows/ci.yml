@@ -49,6 +49,10 @@ jobs:
 
       - uses: taiki-e/install-action@nextest
 
+      - name: Install Mesa Lavapipe for headless wgpu screenshot tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y mesa-vulkan-drivers
+
       - name: Run workspace tests
         run: cargo nextest run --workspace --profile ci
 

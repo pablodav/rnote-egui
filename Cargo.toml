@@ -35,7 +35,7 @@ eframe = { version = "0.31", default-features = false, features = ["wgpu", "defa
 egui = "0.31"
 # Planned for Milestone 3 (SVG toolbar icons):
 # egui_extras = { version = "0.31", features = ["svg", "image"] }
-egui_kittest = "0.31"
+egui_kittest = { version = "0.31", features = ["wgpu", "snapshot"] }
 flate2 = "1.1"
 # Planned for Milestone 4 (Desktop PDF & image support):
 # hayro = "0.8"
