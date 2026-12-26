@@ -1,0 +1,27 @@
+[package]
+name = "rnote-egui-android"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["native-activity"]
+native-activity = ["eframe/android-native-activity"]
+game-activity = ["eframe/android-game-activity"]
+
+[dependencies]
+eframe = { workspace = true }
+ink-core = { workspace = true, features = ["hayro-pdf"] }
+ink-ui = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", default-features = false }

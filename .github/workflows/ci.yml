@@ -80,3 +80,18 @@ jobs:
 
       - name: Check iPadOS staticlib target
         run: cargo check -p rnote-egui-ios --target aarch64-apple-ios
+
+  android-cross-check:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check Android tablet cdylib target
+        run: cargo check -p rnote-egui-android --target aarch64-linux-android

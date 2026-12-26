@@ -1,0 +1,26 @@
+plugins {
+    id("com.android.application") version "8.7.0"
+    kotlin("android") version "2.0.21"
+}
+
+android {
+    namespace = "net.flxzt.rnote.egui"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "net.flxzt.rnote.egui"
+        minSdk = 28
+        targetSdk = 35
+        versionCode = 1
+        versionName = "0.1.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs")
+}
+
+dependencies {
+    implementation("androidx.games:games-activity:3.0.5")
+}

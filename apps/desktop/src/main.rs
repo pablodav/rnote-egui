@@ -1,10 +1,7 @@
 //! Desktop entry point for `rnote-egui` using `eframe` + `wgpu` and pure-Rust `hayro` PDF rendering.
 
-mod pdf_hayro;
-
-use ink_core::{import_rnote_bytes, load_inkbook};
+use ink_core::{HayroPdfProvider, import_rnote_bytes, load_inkbook};
 use ink_ui::RnoteApp;
-use pdf_hayro::HayroPdfProvider;
 use std::path::PathBuf;
 use std::sync::Arc;
 

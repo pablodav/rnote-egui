@@ -4,7 +4,7 @@
 >
 > This project is licensed under **GNU GPL v3.0 or later** ([`LICENSE`](../LICENSE)) — the exact same license as the original [**Rnote**](https://github.com/flxzt/rnote) project ([rnote.flxzt.net](https://rnote.flxzt.net)).
 >
-> I started this repository purely because I love the original **Rnote** and wanted to explore having an Rnote-style infinite-canvas note-taking app running natively on **iPadOS** as well as Desktop. I deeply recognize and thank the original Rnote authors and contributors ([`CREDITS.md`](../CREDITS.md)), and nothing here is intended to compete with or act against the original project.
+> I started this repository purely because I love the original **Rnote** and wanted to explore having an Rnote-style infinite-canvas note-taking app running natively on **iPadOS and Android tablets** as well as Desktop. I deeply recognize and thank the original Rnote authors and contributors ([`CREDITS.md`](../CREDITS.md)), and nothing here is intended to compete with or act against the original project.
 >
 > **AI & End-User Transparency:** Everything in this repository has been built through AI-assisted ("vibe coding") workflows. I evaluate the app from an **end-user perspective** and cannot personally review every line of Rust code from a deep technical perspective. To keep quality high and catch regressions early, every commit is guarded by Rust's compiler, strict Clippy lints, `cargo-deny`, automated unit/property tests, headless `wgpu` visual screenshot tests, and an autonomous QA reviewer checklist.
 
@@ -45,11 +45,11 @@ All screenshots below are **automatically rendered by the test suite** (`crates/
 
 | Milestone / Area | Implemented & Verified Behavior | Automated Test Coverage |
 | :--- | :--- | :--- |
-| **Pure-Rust Engine (`ink-core`)** | `Stroke` smoothing, `ShapeKind` (`Line`, `Rectangle`, `Ellipse`, `Arrow`), `rstar` `SpatialIndex`, `Document` undo/redo stacks (add, remove, split-erase, lasso translate/recolor with key-stable history), `.inkbook` save/load, `.rnote` v0.15 import | 20 tests (unit + `proptest` + real `tests/fixtures/v0-15-0-test.rnote` import) |
+| **Pure-Rust Engine (`ink-core`)** | `Stroke` smoothing, `ShapeKind` (`Line`, `Rectangle`, `Ellipse`, `Arrow`), `rstar` `SpatialIndex`, `Document` undo/redo stacks (add, remove, split-erase, lasso translate/recolor with key-stable history), `.inkbook` save/load, `.rnote` v0.15 import | 20 pure-core tests + 2 `hayro-pdf` tests (unit + `proptest` + real `tests/fixtures/v0-15-0-test.rnote` import) |
 | **Infinite Canvas & Grids (`ink-ui`)** | Cursor-anchored zoom (`10%`–`800%`), pan, A4 vertical page layout, adaptive grids (`Blank`, `Lined`, `Square`, `Dots`, `IsometricGrid`, `IsometricDots`) | `screen_world_round_trip_and_cursor_anchor`, `toolbar_switches_tools_headlessly`, `hud_controls_undo_redo_grid_cycle_and_zoom_reset` |
 | **GPU Mesh Tessellation & Caching** | Variable-width pressure-tapered fountain pen ribbons + shapes via `lyon` + world-space `StrokeMeshCache` | `tessellated_mesh_has_valid_indices_and_finite_vertices`, `tessellated_single_point_dot_has_valid_mesh`, `tessellated_shapes_produce_valid_meshes`, `empty_stroke_tessellates_to_empty_mesh`, `stroke_mesh_cache_reuses_and_transforms_vertices` |
-| **Input, Palm Rejection & iPadOS Bridge** | Stylus vs. two-finger touch palm rejection, 240Hz `StylusEventQueue`, C-ABI FFI + `IosPdfProvider` + Swift/Metal `xcode-host/` | `palm_touch_is_rejected_while_stylus_is_active`, `stylus_queue_buffers_and_drains_in_order`, `ios_stylus_samples_commit_stroke_headlessly`, `ffi_stylus_push_is_queued_for_app`, `ios_pdf_provider_invokes_callback`, `ios_pdf_provider_reports_out_of_bounds_and_callback_failure` |
-| **PDF Study Mode (`hayro` + `PdfTextureCache`)** | Quantized zoom-bucket texture cache with distance/LRU eviction + pure-Rust `hayro` PDF rasterization | `zoom_buckets_quantize_smoothly`, `cache_evicts_distant_pages_and_respects_budget`, `hayro_renders_minimal_pdf_page_to_rgba` |
+| **Input, Palm Rejection & Tablet Bridges** | Stylus vs. two-finger touch palm rejection, 240Hz `StylusEventQueue`, iPadOS C-ABI + `PDFKit` (`apps/ios/xcode-host/`) & Android `GameActivity` S-Pen/USI + `hayro` (`apps/android/android-host/`) | `palm_touch_is_rejected_while_stylus_is_active`, `stylus_queue_buffers_and_drains_in_order`, `ios_stylus_samples_commit_stroke_headlessly`, `ffi_stylus_push_is_queued_for_app`, `ios_pdf_provider_invokes_callback`, `ios_pdf_provider_reports_out_of_bounds_and_callback_failure`, `android_stylus_and_touch_events_queue_cleanly`, `android_app_rejects_invalid_pdf_gracefully` |
+| **PDF Study Mode (`hayro` + `PdfTextureCache`)** | Quantized zoom-bucket texture cache with distance/LRU eviction + pure-Rust `hayro` PDF rasterization (shared by Desktop & Android) | `zoom_buckets_quantize_smoothly`, `cache_evicts_distant_pages_and_respects_budget`, `hayro_renders_minimal_pdf_page_to_rgba`, `hayro_reports_out_of_bounds_and_zero_dimensions` |
 | **Visual Regression Suite** | 5 full-window `wgpu` screenshots generated and pixel-verified headlessly | `crates/ink-ui/tests/screenshots.rs` (5 tests) |
 
 ---
@@ -57,10 +57,11 @@ All screenshots below are **automatically rendered by the test suite** (`crates/
 ## Reproduce Locally
 
 ```bash
-just fmt-check   # Check formatting
-just lint        # Clippy (-D warnings), typos, yamllint
-just test        # Run all unit, property, headless UI, PDF, FFI, and screenshot tests
-just deny        # Verify licenses, advisories, and banned crates
-just build       # Build desktop binary (supports .inkbook, .rnote, and .pdf CLI args)
-just check-ios   # Verify aarch64-apple-ios compilation
+just fmt-check     # Check formatting
+just lint          # Clippy (-D warnings), typos, yamllint
+just test          # Run all unit, property, headless UI, PDF, FFI, and screenshot tests
+just deny          # Verify licenses, advisories, and banned crates
+just build         # Build desktop binary (supports .inkbook, .rnote, and .pdf CLI args)
+just check-ios     # Verify aarch64-apple-ios compilation
+just check-android # Verify aarch64-linux-android compilation
 ```

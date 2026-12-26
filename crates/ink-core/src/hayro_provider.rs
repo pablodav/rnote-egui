@@ -1,13 +1,13 @@
-//! Pure-Rust PDF rasterization provider for Desktop using `hayro`.
+//! Pure-Rust PDF rasterization provider powered by `hayro` (Desktop & Android).
 
+use crate::pdf::{PdfBitmap, PdfError, PdfProvider};
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
 use hayro::{PixmapSettings, RenderCache, RenderSettings, vello_cpu};
-use ink_core::{PdfBitmap, PdfError, PdfProvider};
 use kurbo::Size;
 use std::sync::Arc;
 
-/// Pure-Rust desktop [`PdfProvider`] powered by `hayro`.
+/// Pure-Rust [`PdfProvider`] powered by `hayro` (shared by Desktop and Android).
 pub struct HayroPdfProvider {
     pdf: Pdf,
     interpreter_settings: InterpreterSettings,
@@ -54,6 +54,11 @@ impl PdfProvider for HayroPdfProvider {
         target_width: u32,
         target_height: u32,
     ) -> Result<PdfBitmap, PdfError> {
+        if target_width == 0 || target_height == 0 {
+            return Err(PdfError::Render(
+                "target bitmap dimensions must be non-zero".to_owned(),
+            ));
+        }
         let pages = self.pdf.pages();
         let page = pages.get(page_index).ok_or(PdfError::PageOutOfBounds {
             index: page_index,
@@ -137,5 +142,18 @@ mod tests {
         assert_eq!(bmp.width, 100);
         assert_eq!(bmp.height, 150);
         assert_eq!(bmp.rgba.len(), 100 * 150 * 4);
+    }
+
+    #[test]
+    fn hayro_reports_out_of_bounds_and_zero_dimensions() {
+        let provider = HayroPdfProvider::from_bytes(minimal_pdf_bytes()).expect("parse PDF");
+        assert!(matches!(
+            provider.page_size(1),
+            Err(PdfError::PageOutOfBounds { index: 1, total: 1 })
+        ));
+        assert!(matches!(
+            provider.render_page(0, 0, 150),
+            Err(PdfError::Render(_))
+        ));
     }
 }

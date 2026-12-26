@@ -7,12 +7,16 @@
 //! Zero GUI, windowing, or OS-specific dependencies are permitted in this crate.
 
 pub mod document;
+#[cfg(feature = "hayro-pdf")]
+pub mod hayro_provider;
 pub mod pdf;
 pub mod spatial;
 pub mod storage;
 pub mod stroke;
 
 pub use document::{Document, DocumentLayout, GridStyle, PaperConfig, UndoCommand};
+#[cfg(feature = "hayro-pdf")]
+pub use hayro_provider::HayroPdfProvider;
 pub use pdf::{PdfBitmap, PdfDocumentState, PdfError, PdfPageLayout, PdfProvider};
 pub use spatial::SpatialIndex;
 pub use storage::{

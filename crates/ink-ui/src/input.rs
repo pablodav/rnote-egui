@@ -43,6 +43,19 @@ pub enum StylusPhase {
     Cancelled = 3,
 }
 
+impl StylusPhase {
+    /// Decodes a raw FFI phase byte (`0` = Began, `1` = Moved, `2` = Ended, other = Cancelled).
+    #[must_use]
+    pub fn from_raw(phase: u8) -> Self {
+        match phase {
+            0 => Self::Began,
+            1 => Self::Moved,
+            2 => Self::Ended,
+            _ => Self::Cancelled,
+        }
+    }
+}
+
 /// Hardware stylus sample bridged from iPadOS `UITouch` or desktop tablet events.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StylusSample {
@@ -60,6 +73,30 @@ pub struct StylusSample {
     pub tilt_y: f32,
     /// Timestamp in seconds.
     pub timestamp_s: f64,
+}
+
+impl StylusSample {
+    /// Builds a [`StylusSample`] from raw FFI primitives, clamping pressure to `0.0..=1.0`.
+    #[must_use]
+    pub fn from_raw(
+        phase: u8,
+        x: f32,
+        y: f32,
+        pressure: f32,
+        tilt_x: f32,
+        tilt_y: f32,
+        timestamp_s: f64,
+    ) -> Self {
+        Self {
+            phase: StylusPhase::from_raw(phase),
+            x,
+            y,
+            pressure: pressure.clamp(0.0, 1.0),
+            tilt_x,
+            tilt_y,
+            timestamp_s,
+        }
+    }
 }
 
 /// Two-finger pan/zoom gesture delta bridged from platform touch recognizers.
@@ -97,6 +134,24 @@ impl StylusEventQueue {
         if let Ok(mut guard) = self.pan_zoom.lock() {
             guard.push(gesture);
         }
+    }
+
+    /// Pushes raw FFI two-finger pan/zoom gesture parameters into the queue.
+    pub fn push_raw_pan_zoom(
+        &self,
+        pan_dx: f32,
+        pan_dy: f32,
+        zoom_factor: f32,
+        anchor_x: f32,
+        anchor_y: f32,
+    ) {
+        self.push_pan_zoom(TouchPanZoom {
+            pan_dx,
+            pan_dy,
+            zoom_factor,
+            anchor_x,
+            anchor_y,
+        });
     }
 
     /// Drains all pending stylus samples in arrival order.

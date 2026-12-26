@@ -2,8 +2,8 @@
 
 Read `AGENTS.md` at the repository root for full guidelines. Summary of non-negotiable guardrails:
 
-1. **Strict Crate Separation:** `crates/ink-core` is 100% pure Rust (no `egui`, `eframe`, `wgpu`, or OS crates). `crates/ink-ui` holds all `egui` UI, tessellation, and input state. `apps/desktop` and `apps/ios` are thin runners only.
+1. **Strict Crate Separation:** `crates/ink-core` is 100% pure Rust (no `egui`, `eframe`, `wgpu`, or OS crates). `crates/ink-ui` holds all `egui` UI, tessellation, and input state. `apps/desktop`, `apps/ios`, and `apps/android` are thin runners only.
 2. **Graphics & Dependencies:** Use `eframe` with `wgpu` only (no `glow`). Never add `gtk4`, `libadwaita`, `cairo-rs`, `piet-cairo`, `glib`, `gio`, `poppler`, or `librsvg`.
 3. **License & Respectful Attribution:** Always preserve `GPL-3.0-or-later` (`LICENSE`), upstream `rnote` credits (`CREDITS.md`), and the AI/vibe-coding end-user transparency notice.
 4. **Always Document Changelog & Screenshots:** Every feature/fix must update `CHANGELOG.md` under `[Unreleased]`. Any UI/rendering change must regenerate `docs/screenshots/*.png` (`just update-screenshots`), inspect them visually, and update `docs/showcase.md`.
-5. **Mandatory QA Verification:** Before finishing any task, follow `.agents/skills/qa-reviewer/SKILL.md` (or spawn a QA subagent) to run `just fmt-check`, `just lint`, `just test`, `just deny`, `just build`, and `just check-ios`, check docs/changelog/screenshots, and auto-fix any issues.
+5. **Mandatory QA Verification:** Before finishing any task, follow `.agents/skills/qa-reviewer/SKILL.md` (or spawn a QA subagent) to run `just fmt-check`, `just lint`, `just test`, `just deny`, `just build`, `just check-ios`, and `just check-android`, check docs/changelog/screenshots, and auto-fix any issues.

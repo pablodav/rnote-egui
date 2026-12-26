@@ -54,6 +54,10 @@ build:
 check-ios:
     cargo check -p rnote-egui-ios --target aarch64-apple-ios
 
+# Cross-check Android tablet cdylib compilation
+check-android:
+    cargo check -p rnote-egui-android --target aarch64-linux-android
+
 # Launch desktop application
 run:
     cargo run -p desktop

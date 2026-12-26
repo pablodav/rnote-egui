@@ -41,7 +41,7 @@ pub struct RnoteApp {
     pub selected_strokes: Vec<StrokeKey>,
     /// Whether dark paper theme is active.
     pub dark_mode: bool,
-    /// Optional platform PDF provider (`hayro` on Desktop, `PDFKit` on iPadOS).
+    /// Optional platform PDF provider (`hayro` on Desktop & Android, `PDFKit` on iPadOS).
     pub pdf_provider: Option<Arc<dyn PdfProvider>>,
     /// Stacked page layout for the open PDF.
     pub pdf_doc: PdfDocumentState,
@@ -59,7 +59,7 @@ pub struct RnoteApp {
     dragging_selection: bool,
     /// Accumulated translation delta during an active selection drag (for single undo entry).
     selection_drag_total: (f64, f64),
-    /// Shared queue for iPadOS 240Hz Apple Pencil / multi-touch events.
+    /// Shared queue for tablet stylus (Apple Pencil / S-Pen / USI) and multi-touch events.
     pub ios_queue: StylusEventQueue,
 }
 

@@ -4,7 +4,7 @@
 
 use ink_core::{PdfBitmap, PdfError, PdfProvider};
 use ink_ui::RnoteApp;
-use ink_ui::input::{StylusEventQueue, StylusPhase, StylusSample, TouchPanZoom};
+use ink_ui::input::{StylusEventQueue, StylusSample};
 use kurbo::Size;
 use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
@@ -116,21 +116,15 @@ pub extern "C" fn rnote_egui_ios_push_stylus_sample(
     tilt_y: f32,
     timestamp_s: f64,
 ) {
-    let phase = match phase {
-        0 => StylusPhase::Began,
-        1 => StylusPhase::Moved,
-        2 => StylusPhase::Ended,
-        _ => StylusPhase::Cancelled,
-    };
-    queue().push_stylus(StylusSample {
+    queue().push_stylus(StylusSample::from_raw(
         phase,
         x,
         y,
-        pressure: pressure.clamp(0.0, 1.0),
+        pressure,
         tilt_x,
         tilt_y,
         timestamp_s,
-    });
+    ));
 }
 
 /// Pushes a two-finger touch pan/pinch gesture delta into the thread-safe queue.
@@ -142,13 +136,7 @@ pub extern "C" fn rnote_egui_ios_push_touch_pan_zoom(
     anchor_x: f32,
     anchor_y: f32,
 ) {
-    queue().push_pan_zoom(TouchPanZoom {
-        pan_dx,
-        pan_dy,
-        zoom_factor,
-        anchor_x,
-        anchor_y,
-    });
+    queue().push_raw_pan_zoom(pan_dx, pan_dy, zoom_factor, anchor_x, anchor_y);
 }
 
 #[cfg(test)]

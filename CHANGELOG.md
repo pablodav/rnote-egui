@@ -18,9 +18,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Milestone 4 (Pure-Rust PDF Study Mode):**
   - `PdfDocumentState` + `PdfTextureCache` (quantized zoom buckets + distance/LRU eviction) + floating `Page X/Y` navigation HUD in `ink-ui`.
   - `HayroPdfProvider` in `apps/desktop` using pure-Rust `hayro` (`0.8`) with CLI file loading (`.pdf`, `.rnote`, `.inkbook`) and automated PDF render tests.
-- **Milestone 5 (iPadOS & Apple Pencil Bridge):**
+- **Milestone 5 (iPadOS & Android Tablet Support):**
   - Thread-safe `StylusEventQueue` and C-ABI FFI (`rnote_egui_ios_init`, `rnote_egui_ios_push_stylus_sample`, `rnote_egui_ios_push_touch_pan_zoom`, `IosPdfProvider`) in `apps/ios` with unit tests.
   - Minimal Xcode Swift/UIKit/Metal host wrapper in `apps/ios/xcode-host/` (`RnoteBridge.h`, `RnoteMetalViewController.swift`, `PdfKitBridge.swift`, `README.md`) for 240Hz coalesced Apple Pencil input and `PDFKit`.
+  - Android tablet `cdylib` runner in `apps/android` (`aarch64-linux-android`) with `NativeActivity` / `GameActivity` (`android_main`), shared `HayroPdfProvider`, S-Pen/USI stylus queue FFI (`rnote_egui_android_push_stylus_sample`, `Java_net_flxzt_rnote_egui_MainActivity_nativePushStylusSample`, `rnote_egui_android_push_touch_pan_zoom`), and Gradle/Kotlin `apps/android/android-host/` wrapper.
+  - Refactored `HayroPdfProvider` into `ink-core` (`hayro-pdf` feature) so Desktop and Android share the exact same pure-Rust PDF backend without duplication, and extracted shared `StylusPhase::from_raw` / `StylusSample::from_raw` / `StylusEventQueue::push_raw_pan_zoom` helpers in `ink-ui` so iOS and Android FFI bridges share raw input decoding.
 - GNU GPL v3.0 `LICENSE` matching upstream `flxzt/rnote` (`GPL-3.0-or-later`), `CREDITS.md`, `docs/showcase.md`, `docs/screenshots/*.png`, and `qa-reviewer` workspace skill.
 
 ### Fixed
@@ -29,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Guarded `ShapeKind::Arrow::to_sample_points` against zero-length arrows (`start == end`) to prevent `NaN` bounds/vertices, and added overflow checking in `IosPdfProvider::render_page`.
 - Fixed `load_inkbook` to probe `semver::Version` before full document deserialization so unsupported major versions cleanly return `StorageError::UnsupportedVersion`.
 - Resolved `typos` acronym check in `AGENTS.md`.
+- Made `native-activity` and `game-activity` mutually exclusive Cargo features in `apps/android/Cargo.toml`, added zero-dimension validation to `HayroPdfProvider::render_page`, and wired the Android JNI symbol matching `MainActivity.kt`.
 
 ## [0.1.0] - 2026-12-25
 

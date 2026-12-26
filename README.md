@@ -2,11 +2,11 @@
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 
-An experimental, multi-platform infinite-canvas handwriting and PDF study notebook inspired by [**Rnote**](https://github.com/flxzt/rnote), built in **Rust + `egui`/`eframe` (`wgpu`)** for **Linux, macOS, Windows, and iPadOS**.
+An experimental, multi-platform infinite-canvas handwriting and PDF study notebook inspired by [**Rnote**](https://github.com/flxzt/rnote), built in **Rust + `egui`/`eframe` (`wgpu`)** for **Linux, macOS, Windows, iPadOS, and Android tablets**.
 
 > **Why this exists & Tribute to Original Rnote**
 >
-> I created `rnote-egui` because I love the original [**Rnote**](https://rnote.flxzt.net) and wanted to explore running an Rnote-inspired app on **iPadOS** as well as Desktop. I fully recognize and thank **Felix Zwettler** and all original Rnote authors ([`CREDITS.md`](CREDITS.md)) — nothing here is meant to compete with or oppose the upstream project, and this repository preserves the same **`GPL-3.0-or-later`** license ([`LICENSE`](LICENSE)).
+> I created `rnote-egui` because I love the original [**Rnote**](https://rnote.flxzt.net) and wanted to explore running an Rnote-inspired app on **iPadOS and Android tablets** as well as Desktop. I fully recognize and thank **Felix Zwettler** and all original Rnote authors ([`CREDITS.md`](CREDITS.md)) — nothing here is meant to compete with or oppose the upstream project, and this repository preserves the same **`GPL-3.0-or-later`** license ([`LICENSE`](LICENSE)).
 >
 > **AI / Vibe-Coding Transparency:** This project is built using AI-assisted ("vibe coding") workflows. As an end user, I test and judge the app from an end-user perspective rather than claiming deep technical code-review expertise. To compensate, the repository enforces strict automated Rust checks, Clippy lints, `cargo-deny` audits, unit/property tests, headless `wgpu` screenshot regression tests, and an autonomous QA reviewer checklist.
 
@@ -27,6 +27,7 @@ See [**docs/showcase.md**](docs/showcase.md) for all 5 screenshots (including da
 - `crates/ink-ui`: Shared `egui` UI, `CanvasTransform`, adaptive/isometric grids, variable-width `lyon` tessellation + `StrokeMeshCache`, `PdfTextureCache`, palm-rejection `StylusEventQueue`.
 - `apps/desktop`: Native desktop runner (`eframe` + `wgpu` + pure-Rust `hayro` PDF backend).
 - `apps/ios`: iPadOS `staticlib` target (`aarch64-apple-ios`) + `xcode-host/` Swift/Metal/Apple Pencil/`PDFKit` wrapper.
+- `apps/android`: Android tablet `cdylib` target (`aarch64-linux-android`) + `android-host/` Gradle/Kotlin `GameActivity` S-Pen/USI stylus & `hayro` PDF runner.
 
 ## Quick Start
 ```bash
@@ -36,6 +37,7 @@ just lint                 # Run cargo clippy (-D warnings), typos, and yamllint
 just deny                 # Check licenses, advisories, and banned crates
 just build                # Build desktop binary
 just check-ios            # Cross-check aarch64-apple-ios compilation
+just check-android        # Cross-check aarch64-linux-android compilation
 ```
 
 See [AGENTS.md](AGENTS.md) for architecture rules, coding standards, and mandatory AI QA/documentation workflows.

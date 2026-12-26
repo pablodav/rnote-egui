@@ -9,8 +9,13 @@ rust-version.workspace = true
 [lints]
 workspace = true
 
+[features]
+default = []
+hayro-pdf = ["dep:hayro"]
+
 [dependencies]
 flate2 = { workspace = true }
+hayro = { workspace = true, optional = true }
 ijson = { workspace = true }
 kurbo = { workspace = true }
 rstar = { workspace = true }

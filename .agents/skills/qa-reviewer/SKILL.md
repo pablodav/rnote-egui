@@ -18,6 +18,7 @@ Run every command below and NEVER weaken assertions, add `#[ignore]`, or disable
 4. `just deny` (`cargo deny check` — verifies licenses, advisories, and zero banned desktop/C crates)
 5. `just build` (`cargo build -p desktop`)
 6. `just check-ios` (`cargo check -p rnote-egui-ios --target aarch64-apple-ios`)
+7. `just check-android` (`cargo check -p rnote-egui-android --target aarch64-linux-android`)
 
 ## 2. Mandatory Screenshot & Documentation Update Loop
 1. Whenever UI, tools, grids, brushes, shapes, PDF rendering, or themes change:

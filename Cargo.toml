@@ -5,6 +5,7 @@ members = [
     "crates/ink-ui",
     "apps/desktop",
     "apps/ios",
+    "apps/android",
 ]
 
 [workspace.package]
