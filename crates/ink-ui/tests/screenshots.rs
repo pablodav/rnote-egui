@@ -310,3 +310,101 @@ fn screenshot_05_pdf_study_mode() {
     harness.run();
     harness.snapshot_options("05_pdf_study_mode", &snapshot_options());
 }
+
+#[test]
+fn screenshot_06_semi_infinite_a4_settings() {
+    let mut app = RnoteApp::new();
+    app.sidebar_open = true;
+    app.sidebar_tab = ink_ui::SidebarTab::Settings;
+    app.document.paper.apply_format(
+        ink_core::PageFormat::A4,
+        ink_core::PageOrientation::Portrait,
+    );
+    app.document
+        .paper
+        .apply_layout(ink_core::LayoutKind::SemiInfinite);
+    app.document.paper.grid_style = GridStyle::Lined;
+    app.document.paper.grid_spacing = 28.0;
+    app.document.paper.show_format_borders = true;
+    setup_rnote_tabs(&mut app, "semi_infinite_a4", "~/notes/semi-infinite-a4");
+    app.transform.zoom = 0.52;
+    app.transform.offset = egui::vec2(315.0, 108.0);
+
+    // Draw ink & notes spanning multiple tiled A4 pages horizontally & vertically
+    app.document.add_stroke(Stroke::new_text(
+        Point::new(36.0, 42.0),
+        "Semi-Infinite A4 (Lined + Page Borders)".to_owned(),
+        Color::BLACK,
+        36.0,
+    ));
+    app.document.add_stroke(sample_wave_stroke(
+        60.0,
+        220.0,
+        Color::BLUE,
+        6.0,
+        BrushPreset::FountainPen,
+    ));
+    app.document.add_stroke(sample_wave_stroke(
+        620.0,
+        420.0,
+        Color::RED,
+        6.0,
+        BrushPreset::FountainPen,
+    ));
+    app.document.add_stroke(Stroke::new_filled_shape(
+        ShapeKind::Rectangle {
+            p0: Point::new(830.0, 140.0),
+            p1: Point::new(1180.0, 340.0),
+        },
+        Color::GREEN,
+        Some(Color::new(0.18, 0.76, 0.49, 0.16)),
+        4.0,
+    ));
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1024.0, 680.0))
+        .wgpu()
+        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+    harness.run();
+    harness.snapshot_options("06_semi_infinite_a4_settings", &snapshot_options());
+}
+
+#[test]
+fn screenshot_07_workspace_sidebar_tab() {
+    let mut app = RnoteApp::new();
+    app.sidebar_open = true;
+    app.sidebar_tab = ink_ui::SidebarTab::Workspace;
+    app.workspace_dir = Some(PathBuf::from("/home/notes/calculus-fall"));
+    app.workspace_files = vec![
+        PathBuf::from("/home/notes/calculus-fall/01-limits.inkbook"),
+        PathBuf::from("/home/notes/calculus-fall/02-derivatives.inkbook"),
+        PathBuf::from("/home/notes/calculus-fall/overview-sample.rnote"),
+        PathBuf::from("/home/notes/calculus-fall/textbook-ch3.pdf"),
+    ];
+    app.active_file_path = Some(PathBuf::from("/home/notes/calculus-fall/01-limits.inkbook"));
+    app.document.paper.apply_format(
+        ink_core::PageFormat::A4,
+        ink_core::PageOrientation::Portrait,
+    );
+    app.document
+        .paper
+        .apply_layout(ink_core::LayoutKind::SemiInfinite);
+    app.document.paper.grid_style = GridStyle::Square;
+    setup_rnote_tabs(&mut app, "01-limits", "~/notes/calculus-fall");
+    app.transform.zoom = 0.72;
+    app.transform.offset = egui::vec2(315.0, 108.0);
+    app.document.add_stroke(sample_wave_stroke(
+        80.0,
+        240.0,
+        Color::BLUE,
+        4.5,
+        BrushPreset::FountainPen,
+    ));
+
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1024.0, 680.0))
+        .wgpu()
+        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+    harness.run();
+    harness.snapshot_options("07_workspace_sidebar_tab", &snapshot_options());
+}

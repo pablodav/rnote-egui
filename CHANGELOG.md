@@ -34,7 +34,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Wired all previously inactive HeaderBar & overlay controls: working `Save`, `CanvasMenu` popover (Zoom `-`/`100%`/`+`/Fit Width, Touch Drawing, Block Pinch Zoom, Origin indicator toggle, Return to Origin, Clear Document), `MiscMenu` App Menu (Theme, New Tab, Open, Import PDF, Save, Save As, Focus Mode), per-tab `×` close buttons, custom RGBA Color Wheel popover, Fill Color bucket toggle on shapes, Eraser size stepper/dots, Typewriter inline canvas editor + font-size stepper, Tools sidebar (`VerticalSpace`, `Zoom`, `Laser`), and `Grid Spacing` / `Workspace & Input` sidebar cards.
   - Wired pure-Rust desktop native file dialogs (`rfd` with XDG Desktop Portal on Linux) in `apps/desktop` for `.inkbook`, `.rnote`, and `.pdf` Open/Save/Import.
 - **Autonomous Multi-Agent & QA Governance (`AGENTS.md`, `.agents/rules/rnote-egui.md`, `.antigravity/rules.md`, `.agents/skills/qa-reviewer/SKILL.md`):**
-  - Codified mandatory subagent orchestration (`qa-reviewer`, `research`, worker subagents), structured cross-agent feedback contracts, and autonomous auto-fix + full pipeline re-verification loops for all future AI development sessions.
+  - Codified mandatory subagent orchestration (`qa-reviewer`, `research`, worker subagents), structured cross-agent feedback contracts, and autonomous auto-fix + full pipeline re-verification loops for all future AI development sessions (including mandatory screenshots and feature-completeness review of both `Settings` and `Workspace` sidebar tabs).
+- **Semi-Infinite Pages, Full Page Formats & Sidebar Tabs (`ink-core`, `ink-ui`, `apps/desktop`):**
+  - Added `DocumentLayout::SemiInfinite` (endless canvas anchored at `(0, 0)` with tiled page-size borders & clipped lines/grid/isometric patterns) and `DocumentLayout::FixedSize`, plus `PageFormat` (`A6`, `A5`, `A4`, `A3`, `A2`, `US Letter`, `US Legal`, `Custom`), `PageOrientation` (`Portrait`/`Landscape`), and `Show Page Borders` toggle — including `.rnote` v0.15 `config.layout` & `config.format` import.
+  - Added Rnote-style **Workspace** | **Settings** segmented tabs to the Left Sidebar, clickable workspace file browser (`.inkbook`, `.rnote`, `.pdf`), `Open Folder…` desktop chooser, and two new headless `wgpu` visual regression screenshots (`06_semi_infinite_a4_settings.png`, `07_workspace_sidebar_tab.png`).
 - GNU GPL v3.0 `LICENSE` matching upstream `flxzt/rnote` (`GPL-3.0-or-later`), `CREDITS.md`, `docs/showcase.md`, `docs/screenshots/*.png`, and `qa-reviewer` workspace skill.
 
 ### Fixed
@@ -44,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fixed `load_inkbook` to probe `semver::Version` before full document deserialization so unsupported major versions cleanly return `StorageError::UnsupportedVersion`.
 - Resolved `typos` acronym check in `AGENTS.md`.
 - Made `native-activity` and `game-activity` mutually exclusive Cargo features in `apps/android/Cargo.toml`, added zero-dimension validation to `HayroPdfProvider::render_page`, and wired the Android JNI symbol matching `MainActivity.kt`.
+- Compacted the left `Settings` sidebar layout and included `PageFormat::A2` in `Page Format` presets so all controls — including `Origin (0,0)`, `Clear Doc`, and `PDF Textbook` page navigation — fit cleanly without clipping at 680px window height.
 
 ## [0.1.0] - 2026-12-25
 

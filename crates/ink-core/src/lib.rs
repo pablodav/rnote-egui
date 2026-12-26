@@ -14,7 +14,10 @@ pub mod spatial;
 pub mod storage;
 pub mod stroke;
 
-pub use document::{Document, DocumentLayout, GridStyle, PaperConfig, UndoCommand};
+pub use document::{
+    Document, DocumentLayout, GridStyle, LayoutKind, PageFormat, PageOrientation, PaperConfig,
+    UndoCommand,
+};
 #[cfg(feature = "hayro-pdf")]
 pub use hayro_provider::HayroPdfProvider;
 pub use pdf::{PdfBitmap, PdfDocumentState, PdfError, PdfPageLayout, PdfProvider};

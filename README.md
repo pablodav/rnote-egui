@@ -18,7 +18,7 @@ An experimental, multi-platform infinite-canvas handwriting and PDF study notebo
 | :---: | :---: | :---: |
 | ![Overview Light Mode](docs/screenshots/01_light_square_grid_ink.png) | ![Dark Selection Mode](docs/screenshots/02_dark_dot_grid_ink.png) | ![Focus Mode](docs/screenshots/03_lined_zoomed_canvas.png) |
 
-See [**docs/showcase.md**](docs/showcase.md) for all 5 screenshots (including dark mode and split-eraser zoomed view) and the full automated test matrix, and [**CHANGELOG.md**](CHANGELOG.md) for release notes.
+See [**docs/showcase.md**](docs/showcase.md) for all 7 screenshots (including dark mode, split-eraser zoomed view, Semi-Infinite A4 Settings, and the Workspace browser) and the full automated test matrix, and [**CHANGELOG.md**](CHANGELOG.md) for release notes.
 
 ---
 

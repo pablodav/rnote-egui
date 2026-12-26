@@ -8,11 +8,14 @@ pub mod tessellate;
 pub mod theme;
 pub mod toolbar;
 
-use canvas::{CanvasTransform, draw_document_pages, draw_grid, draw_origin_indicator};
+use canvas::{
+    CanvasTransform, draw_document_pages, draw_format_borders, draw_grid, draw_origin_indicator,
+};
 use eframe::egui;
 use ink_core::{
-    BrushPreset, Color, Document, DocumentLayout, PdfDocumentState, PdfProvider, ShapeKind,
-    StorageError, Stroke, StrokeKey, StrokePoint, import_rnote_bytes, load_inkbook, save_inkbook,
+    BrushPreset, Color, Document, DocumentLayout, LayoutKind, PageFormat, PageOrientation,
+    PdfDocumentState, PdfProvider, ShapeKind, StorageError, Stroke, StrokeKey, StrokePoint,
+    import_rnote_bytes, load_inkbook, save_inkbook,
 };
 use input::{
     ActiveTool, PointerSource, RoutedAction, ShapeToolMode, StylusEventQueue, StylusPhase,
@@ -25,16 +28,30 @@ use std::sync::Arc;
 use tessellate::{StrokeMeshCache, tessellate_stroke};
 
 /// File dialog or host-level I/O requests emitted by the Rnote UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileDialogRequest {
-    /// Open an existing `.inkbook`, `.rnote`, or `.pdf` file.
+    /// Open an existing `.inkbook`, `.rnote`, or `.pdf` file via chooser.
     OpenDocument,
+    /// Open a specific path clicked in the Workspace sidebar tab.
+    OpenPath(PathBuf),
+    /// Choose a workspace directory to browse in the Workspace sidebar tab.
+    SelectWorkspaceFolder,
     /// Save the active document to its current path (or prompt if unsaved).
     SaveDocument,
     /// Prompt for a new destination path and save the active document.
     SaveDocumentAs,
     /// Import a `.pdf` textbook into the active tab.
     ImportPdf,
+}
+
+/// Active tab shown in the Left Document & Workspace Sidebar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SidebarTab {
+    /// Document layout, page format, grid, and workspace input settings.
+    #[default]
+    Settings,
+    /// Workspace folder & file browser (`.inkbook`, `.rnote`, `.pdf`).
+    Workspace,
 }
 
 struct BackgroundTab {
@@ -90,6 +107,16 @@ pub struct RnoteApp {
     pub dark_mode: bool,
     /// Whether the left document/settings sidebar is open.
     pub sidebar_open: bool,
+    /// Which tab is active in the left sidebar (`Settings` or `Workspace`).
+    pub sidebar_tab: SidebarTab,
+    /// Optional workspace directory shown in the `Workspace` sidebar tab.
+    pub workspace_dir: Option<PathBuf>,
+    /// Filtered notebook/PDF entries discovered inside `workspace_dir`.
+    pub workspace_files: Vec<PathBuf>,
+    /// Editable custom width draft (px) when `PageFormat::Custom` is selected.
+    pub custom_format_width: f64,
+    /// Editable custom height draft (px) when `PageFormat::Custom` is selected.
+    pub custom_format_height: f64,
     /// Whether focus mode hides tabs and floating toolbars.
     pub focus_mode: bool,
     /// Whether the tool-options pill floats on the right edge instead of left.
@@ -178,6 +205,11 @@ impl RnoteApp {
             selected_strokes: Vec::new(),
             dark_mode: false,
             sidebar_open: false,
+            sidebar_tab: SidebarTab::Settings,
+            workspace_dir: std::env::current_dir().ok(),
+            workspace_files: Vec::new(),
+            custom_format_width: 793.7,
+            custom_format_height: 1122.5,
             focus_mode: false,
             right_handed_palette_on_right: false,
             pdf_provider: None,
@@ -314,16 +346,12 @@ impl RnoteApp {
         self.transform.offset = egui::vec2(64.0, 24.0);
     }
 
-    /// Adjusts camera zoom so an A4 page or loaded PDF page fills the viewport width cleanly.
+    /// Adjusts camera zoom so an A4/formatted page or loaded PDF page fills the viewport width cleanly.
     pub fn zoom_fit_width(&mut self, viewport_width: f32) {
         let content_w = if let Some(first_page) = self.pdf_doc.pages.first() {
             first_page.world_rect.width() as f32
-        } else if let DocumentLayout::ContinuousVerticalPages { page_width, .. } =
-            self.document.paper.layout
-        {
-            page_width as f32
         } else {
-            793.7
+            self.document.paper.layout.page_width().unwrap_or(793.7) as f32
         };
         let target_w = (viewport_width - 56.0).max(200.0);
         let zoom = (target_w / content_w.max(100.0))
@@ -336,6 +364,42 @@ impl RnoteApp {
             .map_or(0.0, |p| p.world_rect.x0 as f32);
         self.transform.offset.x = (viewport_width - content_w * zoom) * 0.5 - origin_x * zoom;
         self.transform.offset.y = 24.0;
+    }
+
+    /// Refreshes `workspace_files` by scanning `workspace_dir` for `.inkbook`, `.rnote`, and `.pdf` files.
+    pub fn refresh_workspace_files(&mut self) {
+        let Some(dir) = &self.workspace_dir else {
+            self.workspace_files.clear();
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut files: Vec<PathBuf> = entries
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_file()
+                    && p.extension().and_then(|e| e.to_str()).is_some_and(|ext| {
+                        ext.eq_ignore_ascii_case("inkbook")
+                            || ext.eq_ignore_ascii_case("rnote")
+                            || ext.eq_ignore_ascii_case("pdf")
+                    })
+            })
+            .collect();
+        files.sort();
+        self.workspace_files = files;
+    }
+
+    /// Applies layout kind, page format, and orientation cleanly.
+    pub fn set_document_layout_and_format(
+        &mut self,
+        kind: LayoutKind,
+        format: PageFormat,
+        orientation: PageOrientation,
+    ) {
+        self.document.paper.apply_format(format, orientation);
+        self.document.paper.apply_layout(kind);
     }
 
     /// Clears all strokes in the active document (undoable via Undo).
@@ -420,12 +484,14 @@ impl RnoteApp {
         if self.dark_mode {
             self.document.paper.background = Color::PAPER_DARK;
             self.document.paper.grid_color = Color::new(0.45, 0.50, 0.60, 0.55);
+            self.document.paper.format_border_color = Color::new(0.32, 0.36, 0.44, 0.90);
             if self.active_color == Color::BLACK {
                 self.active_color = Color::new(0.95, 0.96, 0.98, 1.0);
             }
         } else {
             self.document.paper.background = Color::PAPER_LIGHT;
             self.document.paper.grid_color = Color::new(0.76, 0.80, 0.86, 0.55);
+            self.document.paper.format_border_color = Color::new(0.68, 0.72, 0.78, 0.85);
             if self.active_color == Color::new(0.95, 0.96, 0.98, 1.0) {
                 self.active_color = Color::BLACK;
             }
@@ -467,10 +533,8 @@ impl RnoteApp {
         let _tabs_bottom = toolbar::draw_tabs_bar(self, ctx);
         toolbar::draw_left_sidebar(self, ctx);
 
-        let surround_bg = if matches!(
-            self.document.paper.layout,
-            DocumentLayout::ContinuousVerticalPages { .. }
-        ) || !self.pdf_doc.pages.is_empty()
+        let surround_bg = if !matches!(self.document.paper.layout, DocumentLayout::Infinite)
+            || !self.pdf_doc.pages.is_empty()
         {
             if self.dark_mode {
                 egui::Color32::from_rgb(24, 26, 30)
@@ -508,6 +572,9 @@ impl RnoteApp {
                     &self.document.paper,
                     &page_clips,
                 );
+                if self.pdf_doc.pages.is_empty() {
+                    draw_format_borders(&painter, rect, &self.transform, &self.document.paper);
+                }
                 if self.show_origin_indicator && self.pdf_doc.pages.is_empty() {
                     draw_origin_indicator(&painter, &self.transform, &self.document.paper);
                 }
@@ -1309,5 +1376,83 @@ mod tests {
             .load_document_from_bytes("Reloaded", None, "inkbook", &saved_bytes)
             .expect("reload succeeds");
         assert_eq!(harness.state().document.stroke_count(), 2);
+    }
+
+    #[test]
+    fn sidebar_settings_and_workspace_tabs_control_semi_infinite_and_files() {
+        let mut app = RnoteApp::new();
+        app.document.add_stroke(Stroke::new(
+            vec![StrokePoint::new(10.0, 10.0, 0.5, 0.0)],
+            Color::BLACK,
+            3.0,
+            BrushPreset::Fineliner,
+        ));
+        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        harness.run();
+
+        harness.get_by_label("Show/Hide Document Sidebar").click();
+        harness.run();
+        assert!(harness.state().sidebar_open);
+        assert_eq!(harness.state().sidebar_tab, SidebarTab::Settings);
+
+        harness.get_by_label("Semi-Infinite").click();
+        harness.run();
+        harness.get_by_label("A2").click();
+        harness.run();
+        assert_eq!(harness.state().document.paper.page_format, PageFormat::A2);
+        harness.get_by_label("A3").click();
+        harness.run();
+        harness.get_by_label("Landscape").click();
+        harness.run();
+        harness.get_by_label("Lines").click();
+        harness.run();
+
+        assert_eq!(
+            harness.state().document.paper.grid_style,
+            ink_core::GridStyle::Lined
+        );
+        match harness.state().document.paper.layout {
+            DocumentLayout::SemiInfinite {
+                page_width,
+                page_height,
+            } => {
+                assert!(
+                    page_width > page_height,
+                    "Landscape A3 should be wider than tall: {page_width}x{page_height}"
+                );
+            }
+            other => panic!("expected SemiInfinite layout, got {other:?}"),
+        }
+
+        harness.get_by_label("Origin (0,0)").click();
+        harness.run();
+        assert!((harness.state().transform.zoom - 1.0).abs() < f32::EPSILON);
+
+        harness.get_by_label("Clear Doc").click();
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 0);
+
+        // Switch to Workspace tab and click a populated notebook entry + Open Folder
+        harness.get_by_label("Workspace Tab").click();
+        harness.run();
+        assert_eq!(harness.state().sidebar_tab, SidebarTab::Workspace);
+        harness.state_mut().workspace_files = vec![
+            PathBuf::from("/tmp/algebra.inkbook"),
+            PathBuf::from("/tmp/lecture.rnote"),
+            PathBuf::from("/tmp/textbook.pdf"),
+        ];
+        harness.run();
+
+        harness.get_by_label("[INKBOOK] algebra.inkbook").click();
+        harness.run();
+        harness.get_by_label("Open Folder…").click();
+        harness.run();
+        assert_eq!(
+            harness.state_mut().take_file_requests(),
+            vec![
+                FileDialogRequest::OpenPath(PathBuf::from("/tmp/algebra.inkbook")),
+                FileDialogRequest::SelectWorkspaceFolder,
+            ]
+        );
     }
 }

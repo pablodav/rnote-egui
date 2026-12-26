@@ -1,6 +1,6 @@
 //! Versioned gzipped JSON storage for `.inkbook` and `.rnote` interoperability.
 
-use crate::document::{Document, GridStyle};
+use crate::document::{Document, GridStyle, LayoutKind, PageFormat, PageOrientation};
 use crate::stroke::{BrushPreset, Color, ShapeKind, Stroke, StrokeLayer, StrokePoint};
 use flate2::Compression;
 use flate2::read::MultiGzDecoder;
@@ -102,32 +102,70 @@ pub fn import_rnote_bytes(bytes: &[u8]) -> Result<Document, StorageError> {
 
     let mut doc = Document::new();
 
-    if let Some(bg) = snap
-        .get("document")
-        .and_then(|d| d.get("config"))
-        .and_then(|c| c.get("background"))
-    {
-        if let Some(color) = parse_rnote_color(bg.get("color")) {
-            doc.paper.background = color;
+    if let Some(cfg) = snap.get("document").and_then(|d| d.get("config")) {
+        if let Some(bg) = cfg.get("background") {
+            if let Some(color) = parse_rnote_color(bg.get("color")) {
+                doc.paper.background = color;
+            }
+            if let Some(pattern) = bg.get("pattern").and_then(|p| p.as_str()) {
+                doc.paper.grid_style = match pattern {
+                    "none" => GridStyle::None,
+                    "lines" => GridStyle::Lined,
+                    "grid" => GridStyle::Square,
+                    "dots" => GridStyle::Dots,
+                    "isometric_grid" => GridStyle::IsometricGrid,
+                    "isometric_dots" => GridStyle::IsometricDots,
+                    _ => GridStyle::Square,
+                };
+            }
+            if let Some(spacing) = bg
+                .get("pattern_size")
+                .and_then(|s| s.as_array())
+                .and_then(|arr| arr.first())
+                .and_then(|v| v.as_f64())
+            {
+                doc.paper.grid_spacing = spacing.max(8.0);
+            }
         }
-        if let Some(pattern) = bg.get("pattern").and_then(|p| p.as_str()) {
-            doc.paper.grid_style = match pattern {
-                "none" => GridStyle::None,
-                "lines" => GridStyle::Lined,
-                "grid" => GridStyle::Square,
-                "dots" => GridStyle::Dots,
-                "isometric_grid" => GridStyle::IsometricGrid,
-                "isometric_dots" => GridStyle::IsometricDots,
-                _ => GridStyle::Square,
+        if let Some(fmt) = cfg.get("format") {
+            let orient = match fmt.get("orientation").and_then(|o| o.as_str()) {
+                Some("landscape") => PageOrientation::Landscape,
+                _ => PageOrientation::Portrait,
             };
+            let format = match fmt.get("predefined_format").and_then(|f| f.as_str()) {
+                Some("a6") => PageFormat::A6,
+                Some("a5") => PageFormat::A5,
+                Some("a4") => PageFormat::A4,
+                Some("a3") => PageFormat::A3,
+                Some("a2") => PageFormat::A2,
+                Some("us_letter") => PageFormat::UsLetter,
+                Some("us_legal") => PageFormat::UsLegal,
+                _ => {
+                    let w = fmt.get("width").and_then(|v| v.as_f64()).unwrap_or(793.7);
+                    let h = fmt.get("height").and_then(|v| v.as_f64()).unwrap_or(1122.5);
+                    if (w - 793.7).abs() < 2.0 && (h - 1122.5).abs() < 2.0 {
+                        PageFormat::A4
+                    } else {
+                        PageFormat::Custom {
+                            width: w.max(120.0),
+                            height: h.max(120.0),
+                        }
+                    }
+                }
+            };
+            if let Some(show_b) = fmt.get("show_borders").and_then(|v| v.as_bool()) {
+                doc.paper.show_format_borders = show_b;
+            }
+            doc.paper.apply_format(format, orient);
         }
-        if let Some(spacing) = bg
-            .get("pattern_size")
-            .and_then(|s| s.as_array())
-            .and_then(|arr| arr.first())
-            .and_then(|v| v.as_f64())
-        {
-            doc.paper.grid_spacing = spacing.max(8.0);
+        if let Some(layout_str) = cfg.get("layout").and_then(|l| l.as_str()) {
+            let kind = match layout_str {
+                "fixed_size" => LayoutKind::FixedSize,
+                "continuous_vertical" => LayoutKind::ContinuousVertical,
+                "semi_infinite" => LayoutKind::SemiInfinite,
+                _ => LayoutKind::Infinite,
+            };
+            doc.paper.apply_layout(kind);
         }
     }
 

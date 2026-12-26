@@ -77,7 +77,7 @@ Because changes in this repository are AI-driven and validated from an end-user 
 3. **Spawn `qa-reviewer` to independently audit everything:**
    - Run `just fmt-check`, `just lint`, `just test`, `just deny`, `just build`, `just check-ios`, and `just check-android`.
    - Audit for zero `.unwrap()` / `.expect()` / `panic!()` in non-test production code and zero banned/UI dependencies in `crates/ink-core`.
-   - Visually inspect every generated PNG in `docs/screenshots/` and verify `CHANGELOG.md`, `docs/showcase.md`, `LICENSE`, and `CREDITS.md` match the verified state.
+   - Visually inspect every generated PNG in `docs/screenshots/` — **including dedicated screenshots of both the `Settings` tab and the `Workspace` tab** — and verify every advertised setting, layout (`Semi-Infinite`, `Continuous`, `Fixed Size`, `Infinite`), page format (`A4`, `A3`, `A5`, `A6`, `US Letter`, `US Legal`, `Custom`), and tool control is present, wired, and unclipped; verify `CHANGELOG.md`, `docs/showcase.md`, `LICENSE`, and `CREDITS.md` match the verified state.
 4. **Feedback & Auto-Fix Exchange:**
    - If `qa-reviewer` finds any bug, missing test, Clippy/typos/YAML warning, layout glitch, or stale screenshot/doc, it MUST issue structured feedback (`file`, `line`, `root cause`, `exact required fix`) and either **auto-fix** directly or send that feedback back (`send_message` / structured report) to the implementing agent to fix immediately.
    - Re-run the full QA pipeline from start to finish after every auto-fix until **every check exits `0` with zero failures**.

@@ -76,7 +76,8 @@ impl CanvasTransform {
     }
 }
 
-/// Draws vertical study pages (with borders and drop shadows) and returns visible page clip rects.
+/// Draws layout pages (`ContinuousVerticalPages`, `FixedSize`, or `SemiInfinite` sheet anchored at `(0, 0)`)
+/// and returns visible page clip rects for background pattern clipping.
 #[must_use]
 pub fn draw_document_pages(
     painter: &egui::Painter,
@@ -85,47 +86,182 @@ pub fn draw_document_pages(
     paper: &PaperConfig,
     dark_mode: bool,
 ) -> Vec<(Rect, egui::Rect)> {
-    let DocumentLayout::ContinuousVerticalPages {
-        page_width,
-        page_height,
-        page_gap,
-    } = paper.layout
-    else {
-        return Vec::new();
-    };
-
     let visible = transform.visible_world_rect(screen_rect);
-    let stride = (page_height + page_gap).max(32.0);
-    let first_idx = ((visible.y0 / stride).floor() as isize).max(0) as usize;
-    let last_idx = ((visible.y1 / stride).ceil() as isize).max(0) as usize;
-
     let page_fill = to_egui_color(paper.background);
-    let border_color = if dark_mode {
-        egui::Color32::from_gray(72)
-    } else {
-        egui::Color32::from_gray(196)
-    };
+    let border_color = to_egui_color(paper.format_border_color);
     let shadow_color = egui::Color32::from_black_alpha(if dark_mode { 95 } else { 36 });
 
-    let mut page_rects = Vec::new();
-    for idx in first_idx..=last_idx {
-        let y0 = (idx as f64) * stride;
-        let world_rect = Rect::new(0.0, y0, page_width, y0 + page_height);
-        let sr = transform.world_rect_to_screen(world_rect);
-        if !sr.intersects(screen_rect) {
-            continue;
+    match paper.layout {
+        DocumentLayout::Infinite => Vec::new(),
+        DocumentLayout::SemiInfinite { .. } => {
+            if visible.x1 <= 0.0 || visible.y1 <= 0.0 {
+                return Vec::new();
+            }
+            let semi_world = Rect::new(
+                visible.x0.max(0.0),
+                visible.y0.max(0.0),
+                visible.x1.max(0.0),
+                visible.y1.max(0.0),
+            );
+            let sr = transform
+                .world_rect_to_screen(semi_world)
+                .intersect(screen_rect);
+            if sr.width() <= 0.0 || sr.height() <= 0.0 {
+                return Vec::new();
+            }
+            painter.rect_filled(sr, 0.0, page_fill);
+            vec![(semi_world, sr)]
         }
-        painter.rect_filled(sr.translate(egui::vec2(3.0, 4.0)), 2.0, shadow_color);
-        painter.rect_filled(sr, 0.0, page_fill);
+        DocumentLayout::FixedSize {
+            page_width,
+            page_height,
+        } => {
+            let world_rect = Rect::new(0.0, 0.0, page_width, page_height);
+            let sr = transform.world_rect_to_screen(world_rect);
+            if !sr.intersects(screen_rect) {
+                return Vec::new();
+            }
+            draw_page_card(
+                painter,
+                sr,
+                page_fill,
+                border_color,
+                shadow_color,
+                paper.show_format_borders,
+            );
+            vec![(world_rect, sr.intersect(screen_rect))]
+        }
+        DocumentLayout::ContinuousVerticalPages {
+            page_width,
+            page_height,
+            page_gap,
+        } => {
+            let stride = (page_height + page_gap).max(32.0);
+            let first_idx = ((visible.y0 / stride).floor() as isize).max(0) as usize;
+            let last_idx = ((visible.y1 / stride).ceil() as isize).max(0) as usize;
+
+            let mut page_rects = Vec::new();
+            for idx in first_idx..=last_idx {
+                let y0 = (idx as f64) * stride;
+                let world_rect = Rect::new(0.0, y0, page_width, y0 + page_height);
+                let sr = transform.world_rect_to_screen(world_rect);
+                if !sr.intersects(screen_rect) {
+                    continue;
+                }
+                draw_page_card(
+                    painter,
+                    sr,
+                    page_fill,
+                    border_color,
+                    shadow_color,
+                    paper.show_format_borders,
+                );
+                page_rects.push((world_rect, sr.intersect(screen_rect)));
+            }
+            page_rects
+        }
+    }
+}
+
+fn draw_page_card(
+    painter: &egui::Painter,
+    sr: egui::Rect,
+    page_fill: egui::Color32,
+    border_color: egui::Color32,
+    shadow_color: egui::Color32,
+    show_border: bool,
+) {
+    painter.rect_filled(sr.translate(egui::vec2(3.0, 4.0)), 2.0, shadow_color);
+    painter.rect_filled(sr, 0.0, page_fill);
+    if show_border {
         painter.rect_stroke(
             sr,
             0.0,
             egui::Stroke::new(1.0_f32, border_color),
             egui::StrokeKind::Outside,
         );
-        page_rects.push((world_rect, sr.intersect(screen_rect)));
     }
-    page_rects
+}
+
+/// Draws tiled page-format boundaries over `SemiInfinite` (and optional `Infinite`) canvases.
+pub fn draw_format_borders(
+    painter: &egui::Painter,
+    screen_rect: egui::Rect,
+    transform: &CanvasTransform,
+    paper: &PaperConfig,
+) {
+    if !paper.show_format_borders {
+        return;
+    }
+    let (pw, ph, clamp_origin) = match paper.layout {
+        DocumentLayout::SemiInfinite {
+            page_width,
+            page_height,
+        } => (page_width, page_height, true),
+        DocumentLayout::Infinite => {
+            let (w, h) = paper.page_format.size_px(paper.orientation);
+            (w, h, false)
+        }
+        DocumentLayout::FixedSize { .. } | DocumentLayout::ContinuousVerticalPages { .. } => return,
+    };
+
+    let visible = transform.visible_world_rect(screen_rect);
+    let min_x = if clamp_origin {
+        visible.x0.max(0.0)
+    } else {
+        visible.x0
+    };
+    let min_y = if clamp_origin {
+        visible.y0.max(0.0)
+    } else {
+        visible.y0
+    };
+    if visible.x1 <= min_x || visible.y1 <= min_y {
+        return;
+    }
+
+    let bound_sr = transform
+        .world_rect_to_screen(Rect::new(min_x, min_y, visible.x1, visible.y1))
+        .intersect(screen_rect);
+    let border_stroke = egui::Stroke::new(1.0_f32, to_egui_color(paper.format_border_color));
+
+    let k_start = (min_x / pw).floor() as isize;
+    let k_end = (visible.x1 / pw).ceil() as isize;
+    for k in k_start..=k_end {
+        let wx = (k as f64) * pw;
+        if clamp_origin && wx < -1e-6 {
+            continue;
+        }
+        let sx = transform.world_to_screen(Point::new(wx, 0.0)).x;
+        if sx >= bound_sr.min.x - 1.0 && sx <= bound_sr.max.x + 1.0 {
+            painter.line_segment(
+                [
+                    egui::pos2(sx, bound_sr.min.y),
+                    egui::pos2(sx, bound_sr.max.y),
+                ],
+                border_stroke,
+            );
+        }
+    }
+
+    let m_start = (min_y / ph).floor() as isize;
+    let m_end = (visible.y1 / ph).ceil() as isize;
+    for m in m_start..=m_end {
+        let wy = (m as f64) * ph;
+        if clamp_origin && wy < -1e-6 {
+            continue;
+        }
+        let sy = transform.world_to_screen(Point::new(0.0, wy)).y;
+        if sy >= bound_sr.min.y - 1.0 && sy <= bound_sr.max.y + 1.0 {
+            painter.line_segment(
+                [
+                    egui::pos2(bound_sr.min.x, sy),
+                    egui::pos2(bound_sr.max.x, sy),
+                ],
+                border_stroke,
+            );
+        }
+    }
 }
 
 /// Draws Rnote's subtle green origin indicator (`×`) at world `(0, 0)`.
@@ -170,7 +306,7 @@ pub fn draw_grid(
         return;
     }
 
-    if matches!(paper.layout, DocumentLayout::ContinuousVerticalPages { .. }) {
+    if !matches!(paper.layout, DocumentLayout::Infinite) {
         for &(world_clip, screen_clip) in page_clips {
             let clipped = painter.with_clip_rect(screen_clip);
             draw_grid_region(

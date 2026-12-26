@@ -21,9 +21,10 @@ Run every command below and NEVER weaken assertions, add `#[ignore]`, or disable
 7. `just check-android` (`cargo check -p rnote-egui-android --target aarch64-linux-android`)
 
 ## 2. Mandatory Screenshot & Documentation Update Loop
-1. Whenever UI, tools, grids, brushes, shapes, PDF rendering, or themes change:
+1. Whenever UI, tools, grids, layouts, page formats, brushes, shapes, PDF rendering, or themes change:
    - Run `just update-screenshots` to regenerate golden PNG files in `docs/screenshots/`.
-   - Visually inspect EVERY PNG file in `docs/screenshots/` to confirm zero clipping, blank frames, or visual glitches.
+   - **Screenshot Coverage Requirement:** `docs/screenshots/` MUST include renders of **both left sidebar settings tabs** (`Settings` tab showing Page Format, Orientation, Layout including `Semi-Infinite`, Pattern, Grid Spacing, Workspace & Input; and `Workspace` tab showing directory & file browser) in addition to light/dark canvas, Focus Mode, and PDF Study Mode.
+   - Visually inspect EVERY PNG file in `docs/screenshots/` to confirm zero clipping, zero unpainted margin artifacts, and confirm **all documented features/controls are visibly rendered and present** in those screenshots. If any feature or setting is missing, clipped, or broken, report concrete feedback and auto-fix it.
    - Re-run `just test` after updating golden screenshots to verify pixel-stability.
 2. Update `docs/showcase.md` and `README.md` with new screenshot embeds, test counts, and accurate end-user notes (never claim untested features as working).
 3. Update `CHANGELOG.md` under `[Unreleased]` with concise `Added` / `Changed` / `Fixed` notes.

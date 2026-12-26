@@ -39,18 +39,28 @@ All screenshots below are **automatically rendered by the test suite** (`crates/
 
 ![PDF Study Mode](screenshots/05_pdf_study_mode.png)
 
+### 6. Semi-Infinite A4 Layout & Settings Tab (`semi_infinite_a4`)
+*Left Sidebar open on the **Settings** tab (`Page Format` A4/A3/A5/A6/A2/US Letter/Legal/Custom + `Portrait`/`Landscape`, `Show Page Borders`, **Semi-Infinite** / `Continuous` / `Fixed Size` / `Infinite` layouts, `Pattern`, `Grid Spacing`, and `Workspace & Input`) with an endless Semi-Infinite A4 lined sheet showing tiled page borders anchored at `(0, 0)`.*
+
+![Semi-Infinite A4 Settings Tab](screenshots/06_semi_infinite_a4_settings.png)
+
+### 7. Workspace Sidebar Tab & Notebook Browser (`01-limits`)
+*Left Sidebar switched to the **Workspace** tab displaying `Workspace Directory` (`Open Folder…` / `Refresh`) and clickable `.inkbook`, `.rnote`, and `.pdf` notebooks beside a Semi-Infinite A4 square-grid sheet.*
+
+![Workspace Sidebar Tab](screenshots/07_workspace_sidebar_tab.png)
+
 ---
 
 ## What Currently Works & Is Verified by Automated Tests
 
 | Milestone / Area | Implemented & Verified Behavior | Automated Test Coverage |
 | :--- | :--- | :--- |
-| **Pure-Rust Engine (`ink-core`)** | `Stroke` smoothing, `BrushPreset` (`FountainPen`, `Fineliner`, `Highlighter`, `Textured`), `ShapeKind` with optional `fill_color`, inline Typewriter `Stroke::new_text`, `Document::clear` & `insert_vertical_space`, `rstar` `SpatialIndex`, `Document` undo/redo stacks, `.inkbook` save/load, `.rnote` v0.15 import | 21 pure-core tests + 2 `hayro-pdf` tests (unit + `proptest` + `tests/fixtures/v0-15-0-test.rnote` import) |
-| **Rnote-Style UI, Popovers, Tools & Desktop File I/O (`ink-ui`, `apps/desktop`)** | HeaderBar (`Save`, `CanvasMenu`, `MiscMenu` App Menu), closeable multi-tab strip, Focus Mode, collapsible Document Settings sidebar (`Grid Spacing`, `Workspace & Input`), Color Picker pill + `FillColor` + RGBA Color Wheel popover, PenOptions sidebar, 6-tool SVG PenPicker (`Brush`, `Shaper`, `Typewriter`, `Eraser`, `Selector`, `Tools`, `Undo`/`Redo` using 40 Rnote SVG icons), desktop file Open/Save/Import dialogs (`rfd` `xdg-portal`) | 16 `ink-ui` unit & `egui_kittest` tests (`screen_world_round_trip_and_cursor_anchor`, `toolbar_switches_tools_headlessly`, `hud_controls_undo_redo_sidebar_and_tabs_work`, `parity_controls_tabs_save_color_wheel_and_menus_work`, `touch_drawing_and_pinch_block_flags_control_routing`, etc.) |
-| **GPU Mesh Tessellation & Caching** | Variable-width pressure-tapered fountain pen ribbons + shapes via `lyon` + world-space `StrokeMeshCache` | `tessellated_mesh_has_valid_indices_and_finite_vertices`, `tessellated_single_point_dot_has_valid_mesh`, `tessellated_shapes_produce_valid_meshes`, `empty_stroke_tessellates_to_empty_mesh`, `stroke_mesh_cache_reuses_and_transforms_vertices` |
-| **Input, Palm Rejection & Tablet Bridges** | Stylus vs. two-finger touch palm rejection, 240Hz `StylusEventQueue`, iPadOS C-ABI + `PDFKit` (`apps/ios/xcode-host/`) & Android `GameActivity` S-Pen/USI + `hayro` (`apps/android/android-host/`) | `palm_touch_is_rejected_while_stylus_is_active`, `stylus_queue_buffers_and_drains_in_order`, `ios_stylus_samples_commit_stroke_headlessly`, `ffi_stylus_push_is_queued_for_app`, `ios_pdf_provider_invokes_callback`, `ios_pdf_provider_reports_out_of_bounds_and_callback_failure`, `android_stylus_and_touch_events_queue_cleanly`, `android_app_rejects_invalid_pdf_gracefully` |
+| **Pure-Rust Engine (`ink-core`)** | `Stroke` smoothing, `BrushPreset` (`FountainPen`, `Fineliner`, `Highlighter`, `Textured`), `ShapeKind` with optional `fill_color`, inline Typewriter `Stroke::new_text`, `DocumentLayout` (`SemiInfinite`, `ContinuousVerticalPages`, `FixedSize`, `Infinite`), `PageFormat` (`A4`, `A3`, `A5`, `A6`, `A2`, `US Letter`, `US Legal`, `Custom` + `Portrait`/`Landscape`), `Document::clear` & `insert_vertical_space`, `rstar` `SpatialIndex`, `Document` undo/redo, `.inkbook` save/load, `.rnote` v0.15 import | 22 pure-core tests + 2 `hayro-pdf` tests (unit + `proptest` + `tests/fixtures/v0-15-0-test.rnote` import) |
+| **Rnote-Style UI, Settings Tabs, Popovers & File I/O (`ink-ui`, `apps/desktop`)** | HeaderBar (`Save`, `CanvasMenu`, `MiscMenu` App Menu), closeable multi-tab strip, Focus Mode, Left Sidebar with **Workspace** & **Settings** tabs, tiled `Semi-Infinite` page borders, Color Picker pill + `FillColor` + RGBA Color Wheel popover, PenOptions sidebar, 6-tool SVG PenPicker (40 Rnote SVG icons), desktop file/folder dialogs (`rfd` `xdg-portal`) | 17 `ink-ui` unit & `egui_kittest` tests (`sidebar_settings_and_workspace_tabs_control_semi_infinite_and_files`, `parity_controls_tabs_save_color_wheel_and_menus_work`, `hud_controls_undo_redo_sidebar_and_tabs_work`, `toolbar_switches_tools_headlessly`, etc.) |
+| **GPU Mesh Tessellation & Caching** | Variable-width pressure-tapered fountain & textured pen ribbons + filled/stroked shapes via `lyon` + world-space `StrokeMeshCache` | `tessellated_mesh_has_valid_indices_and_finite_vertices`, `tessellated_single_point_dot_has_valid_mesh`, `tessellated_shapes_produce_valid_meshes`, `filled_shapes_and_textured_brush_produce_valid_meshes`, `empty_stroke_tessellates_to_empty_mesh`, `stroke_mesh_cache_reuses_and_transforms_vertices` |
+| **Input, Palm Rejection & Tablet Bridges** | Stylus vs. two-finger touch palm rejection, `touch_drawing` & `block_pinch_zoom` routing, 240Hz `StylusEventQueue`, iPadOS C-ABI + `PDFKit` (`apps/ios/xcode-host/`) & Android `GameActivity` S-Pen/USI + `hayro` (`apps/android/android-host/`) | `palm_touch_is_rejected_while_stylus_is_active`, `touch_drawing_and_pinch_block_flags_control_routing`, `stylus_queue_buffers_and_drains_in_order`, `ios_stylus_samples_commit_stroke_headlessly`, `ffi_stylus_push_is_queued_for_app`, `ios_pdf_provider_invokes_callback`, `ios_pdf_provider_reports_out_of_bounds_and_callback_failure`, `android_stylus_and_touch_events_queue_cleanly`, `android_app_rejects_invalid_pdf_gracefully` |
 | **PDF Study Mode (`hayro` + `PdfTextureCache`)** | Quantized zoom-bucket texture cache with distance/LRU eviction + pure-Rust `hayro` PDF rasterization (shared by Desktop & Android) | `zoom_buckets_quantize_smoothly`, `cache_evicts_distant_pages_and_respects_budget`, `hayro_renders_minimal_pdf_page_to_rgba`, `hayro_reports_out_of_bounds_and_zero_dimensions` |
-| **Visual Regression Suite** | 5 full-window `wgpu` screenshots generated and pixel-verified headlessly | `crates/ink-ui/tests/screenshots.rs` (5 tests) |
+| **Visual Regression Suite** | 7 full-window `wgpu` screenshots generated and pixel-verified headlessly (including **Settings** and **Workspace** sidebar tabs + **Semi-Infinite A4**) | `crates/ink-ui/tests/screenshots.rs` (7 tests) |
 
 ---
 

@@ -24,12 +24,107 @@ pub enum GridStyle {
     IsometricDots,
 }
 
+/// Page orientation (`Portrait` or `Landscape`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum PageOrientation {
+    /// Taller than wide.
+    #[default]
+    Portrait,
+    /// Wider than tall.
+    Landscape,
+}
+
+/// Predefined paper sizes (ISO 216 & US standards at 96 DPI) plus custom dimensions.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+pub enum PageFormat {
+    /// ISO A6 (`105 x 148 mm`).
+    A6,
+    /// ISO A5 (`148 x 210 mm`).
+    A5,
+    /// ISO A4 (`210 x 297 mm` — `793.7 x 1122.5 px` at 96 DPI).
+    #[default]
+    A4,
+    /// ISO A3 (`297 x 420 mm`).
+    A3,
+    /// ISO A2 (`420 x 594 mm`).
+    A2,
+    /// US Letter (`215.9 x 279.4 mm`).
+    UsLetter,
+    /// US Legal (`215.9 x 355.6 mm`).
+    UsLegal,
+    /// Custom size in world pixels (`width x height` in Portrait orientation).
+    Custom {
+        /// Width in pixels.
+        width: f64,
+        /// Height in pixels.
+        height: f64,
+    },
+}
+
+impl PageFormat {
+    /// Standard display label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::A6 => "A6",
+            Self::A5 => "A5",
+            Self::A4 => "A4",
+            Self::A3 => "A3",
+            Self::A2 => "A2",
+            Self::UsLetter => "US Letter",
+            Self::UsLegal => "US Legal",
+            Self::Custom { .. } => "Custom",
+        }
+    }
+
+    /// Returns `(width, height)` in world pixels at 96 DPI for `orientation`.
+    #[must_use]
+    pub fn size_px(self, orientation: PageOrientation) -> (f64, f64) {
+        const PX_PER_MM_96DPI: f64 = 96.0 / 25.4;
+        let (mut w, mut h) = match self {
+            Self::A6 => (105.0 * PX_PER_MM_96DPI, 148.0 * PX_PER_MM_96DPI),
+            Self::A5 => (148.0 * PX_PER_MM_96DPI, 210.0 * PX_PER_MM_96DPI),
+            Self::A4 => (793.7, 1122.5),
+            Self::A3 => (297.0 * PX_PER_MM_96DPI, 420.0 * PX_PER_MM_96DPI),
+            Self::A2 => (420.0 * PX_PER_MM_96DPI, 594.0 * PX_PER_MM_96DPI),
+            Self::UsLetter => (215.9 * PX_PER_MM_96DPI, 279.4 * PX_PER_MM_96DPI),
+            Self::UsLegal => (215.9 * PX_PER_MM_96DPI, 355.6 * PX_PER_MM_96DPI),
+            Self::Custom { width, height } => (width.max(120.0), height.max(120.0)),
+        };
+        if orientation == PageOrientation::Landscape {
+            std::mem::swap(&mut w, &mut h);
+        }
+        (w, h)
+    }
+}
+
+/// High-level document layout classification (matching Rnote's 4 layout modes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum LayoutKind {
+    /// Fixed single page (`page_width x page_height`).
+    FixedSize,
+    /// Fixed width with discrete vertically stacked pages.
+    ContinuousVertical,
+    /// Anchored at `(0, 0)`, endless in `+X` and `+Y` with tiled page-size borders.
+    #[default]
+    SemiInfinite,
+    /// Unbounded in all 4 directions.
+    Infinite,
+}
+
 /// Page layout mode for the document canvas.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 pub enum DocumentLayout {
-    /// Unbounded infinite canvas.
+    /// Unbounded infinite canvas across all 4 quadrants.
     #[default]
     Infinite,
+    /// Endless canvas starting at `(0, 0)` and extending infinitely right & down with tiled page borders.
+    SemiInfinite {
+        /// Page tile width in world units.
+        page_width: f64,
+        /// Page tile height in world units.
+        page_height: f64,
+    },
     /// Fixed-width pages stacked vertically (e.g., A4 study sheets).
     ContinuousVerticalPages {
         /// Page width in world units (`793.7` ≈ A4 @ 96 DPI).
@@ -38,6 +133,13 @@ pub enum DocumentLayout {
         page_height: f64,
         /// Vertical gap between pages.
         page_gap: f64,
+    },
+    /// Single fixed page (`page_width x page_height`) anchored at `(0, 0)`.
+    FixedSize {
+        /// Page width in world units.
+        page_width: f64,
+        /// Page height in world units.
+        page_height: f64,
     },
 }
 
@@ -51,6 +153,71 @@ impl DocumentLayout {
             page_gap: 28.0,
         }
     }
+
+    /// Standard A4 Semi-Infinite layout at 96 DPI.
+    #[must_use]
+    pub const fn a4_semi_infinite() -> Self {
+        Self::SemiInfinite {
+            page_width: 793.7,
+            page_height: 1122.5,
+        }
+    }
+
+    /// Constructs a [`DocumentLayout`] from `kind`, `format`, and `orientation`.
+    #[must_use]
+    pub fn from_kind_and_format(
+        kind: LayoutKind,
+        format: PageFormat,
+        orientation: PageOrientation,
+    ) -> Self {
+        let (page_width, page_height) = format.size_px(orientation);
+        match kind {
+            LayoutKind::FixedSize => Self::FixedSize {
+                page_width,
+                page_height,
+            },
+            LayoutKind::ContinuousVertical => Self::ContinuousVerticalPages {
+                page_width,
+                page_height,
+                page_gap: 28.0,
+            },
+            LayoutKind::SemiInfinite => Self::SemiInfinite {
+                page_width,
+                page_height,
+            },
+            LayoutKind::Infinite => Self::Infinite,
+        }
+    }
+
+    /// Returns the high-level [`LayoutKind`] for this layout.
+    #[must_use]
+    pub const fn kind(&self) -> LayoutKind {
+        match self {
+            Self::FixedSize { .. } => LayoutKind::FixedSize,
+            Self::ContinuousVerticalPages { .. } => LayoutKind::ContinuousVertical,
+            Self::SemiInfinite { .. } => LayoutKind::SemiInfinite,
+            Self::Infinite => LayoutKind::Infinite,
+        }
+    }
+
+    /// Returns the configured page width in world units, if bounded or tiled by a page format.
+    #[must_use]
+    pub const fn page_width(&self) -> Option<f64> {
+        match *self {
+            Self::FixedSize { page_width, .. }
+            | Self::ContinuousVerticalPages { page_width, .. }
+            | Self::SemiInfinite { page_width, .. } => Some(page_width),
+            Self::Infinite => None,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_border_color() -> Color {
+    Color::new(0.68, 0.72, 0.78, 0.85)
 }
 
 /// Paper and grid appearance settings.
@@ -67,6 +234,33 @@ pub struct PaperConfig {
     /// Document page layout mode.
     #[serde(default)]
     pub layout: DocumentLayout,
+    /// Selected page format (A4, A3, A5, A6, US Letter, US Legal, Custom).
+    #[serde(default)]
+    pub page_format: PageFormat,
+    /// Selected page orientation (`Portrait` or `Landscape`).
+    #[serde(default)]
+    pub orientation: PageOrientation,
+    /// Whether tiled format page borders are shown in paged / Semi-Infinite / Infinite modes.
+    #[serde(default = "default_true")]
+    pub show_format_borders: bool,
+    /// Color used to draw page format borders.
+    #[serde(default = "default_border_color")]
+    pub format_border_color: Color,
+}
+
+impl PaperConfig {
+    /// Recomputes `layout` keeping the current [`LayoutKind`] with `page_format` and `orientation`.
+    pub fn apply_format(&mut self, format: PageFormat, orientation: PageOrientation) {
+        self.page_format = format;
+        self.orientation = orientation;
+        self.layout = DocumentLayout::from_kind_and_format(self.layout.kind(), format, orientation);
+    }
+
+    /// Switches `layout` to `kind` using the currently configured `page_format` and `orientation`.
+    pub fn apply_layout(&mut self, kind: LayoutKind) {
+        self.layout =
+            DocumentLayout::from_kind_and_format(kind, self.page_format, self.orientation);
+    }
 }
 
 impl Default for PaperConfig {
@@ -77,6 +271,10 @@ impl Default for PaperConfig {
             grid_spacing: 32.0,
             grid_color: Color::new(0.76, 0.80, 0.86, 0.55),
             layout: DocumentLayout::Infinite,
+            page_format: PageFormat::A4,
+            orientation: PageOrientation::Portrait,
+            show_format_borders: true,
+            format_border_color: default_border_color(),
         }
     }
 }
@@ -855,5 +1053,32 @@ mod tests {
         assert_eq!(doc.stroke_count(), 0);
         assert!(doc.undo());
         assert_eq!(doc.stroke_count(), 3);
+    }
+
+    #[test]
+    fn semi_infinite_and_page_formats_compute_dimensions_correctly() {
+        let mut paper = PaperConfig::default();
+        paper.apply_format(PageFormat::A4, PageOrientation::Portrait);
+        paper.apply_layout(LayoutKind::SemiInfinite);
+        assert_eq!(
+            paper.layout,
+            DocumentLayout::SemiInfinite {
+                page_width: 793.7,
+                page_height: 1122.5,
+            }
+        );
+
+        paper.apply_format(PageFormat::A3, PageOrientation::Landscape);
+        assert_eq!(paper.layout.kind(), LayoutKind::SemiInfinite);
+        let pw = paper.layout.page_width().expect("semi-infinite has width");
+        assert!(pw > 1500.0 && pw < 1650.0);
+
+        paper.apply_layout(LayoutKind::FixedSize);
+        assert!(matches!(paper.layout, DocumentLayout::FixedSize { .. }));
+        paper.apply_layout(LayoutKind::ContinuousVertical);
+        assert!(matches!(
+            paper.layout,
+            DocumentLayout::ContinuousVerticalPages { .. }
+        ));
     }
 }

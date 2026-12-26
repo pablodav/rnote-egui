@@ -21,6 +21,15 @@ impl DesktopShell {
                     self.open_path(&path);
                 }
             }
+            FileDialogRequest::OpenPath(path) => {
+                self.open_path(&path);
+            }
+            FileDialogRequest::SelectWorkspaceFolder => {
+                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    self.app.workspace_dir = Some(dir);
+                    self.app.refresh_workspace_files();
+                }
+            }
             FileDialogRequest::ImportPdf => {
                 if let Some(path) = rfd::FileDialog::new()
                     .add_filter("PDF Documents", &["pdf"])
