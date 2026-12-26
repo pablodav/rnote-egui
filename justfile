@@ -1,5 +1,6 @@
 # justfile for rnote-egui
 
+export PATH := env_var('PATH') + ":/home/linuxbrew/.linuxbrew/opt/rustup/bin"
 export RUST_BACKTRACE := "1"
 
 default:

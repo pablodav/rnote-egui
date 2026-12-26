@@ -111,8 +111,12 @@ impl RnoteApp {
                 && let Some(pos) = response.interact_pointer_pos()
             {
                 let world = self.transform.screen_to_world(pos);
-                let mut stroke =
-                    Stroke::new(Vec::new(), self.active_color, self.active_width, self.active_preset);
+                let mut stroke = Stroke::new(
+                    Vec::new(),
+                    self.active_color,
+                    self.active_width,
+                    self.active_preset,
+                );
                 stroke.push_point(StrokePoint::new(world.x, world.y, 0.7, 0.0));
                 self.active_stroke = Some(stroke);
             } else if response.dragged_by(egui::PointerButton::Primary)
@@ -159,7 +163,11 @@ impl RnoteApp {
                             ActiveTool::Eraser,
                             "Eraser",
                         );
-                        ui.selectable_value(&mut self.input.active_tool, ActiveTool::Lasso, "Lasso");
+                        ui.selectable_value(
+                            &mut self.input.active_tool,
+                            ActiveTool::Lasso,
+                            "Lasso",
+                        );
                         ui.separator();
                         if ui.button("Undo").clicked() {
                             self.document.undo();

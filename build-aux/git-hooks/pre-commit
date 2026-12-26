@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [ -d /home/linuxbrew/.linuxbrew/opt/rustup/bin ]; then
+    export PATH="$PATH:/home/linuxbrew/.linuxbrew/opt/rustup/bin"
+fi
+
 echo "[pre-commit] Checking formatting..."
 cargo fmt --all -- --check
 

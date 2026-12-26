@@ -6,7 +6,9 @@ use eframe::egui;
 use ink_core::{BrushPreset, Stroke};
 use lyon::math::point;
 use lyon::path::Path;
-use lyon::tessellation::{BuffersBuilder, StrokeOptions, StrokeTessellator, StrokeVertex, VertexBuffers};
+use lyon::tessellation::{
+    BuffersBuilder, StrokeOptions, StrokeTessellator, StrokeVertex, VertexBuffers,
+};
 
 /// Tessellates a [`Stroke`] into an [`egui::Mesh`] in screen coordinates.
 #[must_use]
@@ -51,12 +53,8 @@ pub fn tessellate_stroke(stroke: &Stroke, transform: &CanvasTransform) -> egui::
     builder.end(false);
     let path = builder.build();
 
-    let avg_pressure = stroke
-        .points
-        .iter()
-        .map(|p| p.pressure)
-        .sum::<f32>()
-        / stroke.points.len() as f32;
+    let avg_pressure =
+        stroke.points.iter().map(|p| p.pressure).sum::<f32>() / stroke.points.len() as f32;
     let width_scale = match stroke.preset {
         BrushPreset::FountainPen => 0.4 + avg_pressure * 0.9,
         BrushPreset::Fineliner | BrushPreset::Highlighter => 1.0,

@@ -51,10 +51,7 @@ impl SpatialIndex {
 
     /// Bulk-rebuilds the R-tree from an iterator of `(StrokeKey, Rect)`.
     pub fn rebuild(&mut self, entries: impl IntoIterator<Item = (StrokeKey, Rect)>) {
-        let objects: Vec<SpatialEntry> = entries
-            .into_iter()
-            .map(|(k, b)| to_entry(k, b))
-            .collect();
+        let objects: Vec<SpatialEntry> = entries.into_iter().map(|(k, b)| to_entry(k, b)).collect();
         self.tree = RTree::bulk_load(objects);
     }
 
@@ -104,7 +101,7 @@ mod tests {
         let mut got = index.query_intersecting(viewport);
         let mut expected: Vec<StrokeKey> = map
             .iter()
-            .filter(|(_, r)| !r.intersect(viewport).is_zero_area() || r.overlaps(viewport))
+            .filter(|(_, r)| r.overlaps(viewport))
             .map(|(k, _)| k)
             .collect();
 

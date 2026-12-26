@@ -67,7 +67,10 @@ mod tests {
     #[test]
     fn palm_touch_is_rejected_while_stylus_is_active() {
         let mut state = InputState::default();
-        assert_eq!(state.route_pointer(PointerSource::Stylus, 0), RoutedAction::Tool);
+        assert_eq!(
+            state.route_pointer(PointerSource::Stylus, 0),
+            RoutedAction::Tool
+        );
         state.stylus_active = true;
         assert_eq!(
             state.route_pointer(PointerSource::Touch, 2),

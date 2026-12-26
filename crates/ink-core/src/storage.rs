@@ -61,6 +61,7 @@ pub fn load_inkbook(bytes: &[u8]) -> Result<Document, StorageError> {
     if wrapper.version.major != 0 {
         return Err(StorageError::UnsupportedVersion(wrapper.version));
     }
+    tracing::debug!(version = %wrapper.version, "loaded inkbook document");
     wrapper.document.rebuild_spatial_index();
     Ok(wrapper.document)
 }

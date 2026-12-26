@@ -22,9 +22,12 @@ allow = [
     "Unicode-3.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
+    "BSL-1.0",
     "Zlib",
     "ISC",
     "CC0-1.0",
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
 ]
 
 [bans]
@@ -42,3 +45,8 @@ deny = [
 
 [advisories]
 unmaintained = "workspace"
+ignore = [
+    # Transitive via accesskit_unix -> atspi -> zbus_xml 4.0 -> quick-xml 0.30 (local D-Bus only).
+    { id = "RUSTSEC-2026-0194", reason = "Pinned by zbus_xml 4.0 in egui 0.31 accesskit_unix; local D-Bus only" },
+    { id = "RUSTSEC-2026-0195", reason = "Pinned by zbus_xml 4.0 in egui 0.31 accesskit_unix; local D-Bus only" },
+]

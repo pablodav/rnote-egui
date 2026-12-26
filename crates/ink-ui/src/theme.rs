@@ -29,7 +29,6 @@ pub fn apply_theme(ctx: &egui::Context, dark_mode: bool) {
 }
 
 /// Returns the styled floating pill `egui::Frame` used for HUDs and toolbars.
-#[must_use]
 pub fn floating_pill_frame(style: &egui::Style) -> egui::Frame {
     egui::Frame::popup(style)
         .corner_radius(egui::CornerRadius::same(12))

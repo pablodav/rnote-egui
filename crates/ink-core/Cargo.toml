@@ -20,7 +20,6 @@ serde_json = { workspace = true }
 slotmap = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-uuid = { workspace = true }
 
 [dev-dependencies]
 approx = { workspace = true }

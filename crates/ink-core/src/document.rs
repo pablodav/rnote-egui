@@ -175,7 +175,8 @@ impl Document {
                 if let Some(stroke) = self.strokes.remove(key) {
                     self.draw_order.retain(|&k| k != key);
                     self.spatial.remove(key);
-                    self.undo_stack.push(UndoCommand::RemoveStroke { key, stroke });
+                    self.undo_stack
+                        .push(UndoCommand::RemoveStroke { key, stroke });
                 }
             }
         }

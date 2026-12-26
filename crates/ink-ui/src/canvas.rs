@@ -88,7 +88,7 @@ pub fn draw_grid(
 
     let mut color = to_egui_color(paper.grid_color);
     color = color.gamma_multiply(lod_alpha);
-    let stroke = egui::Stroke::new(1.0, color);
+    let stroke = egui::Stroke::new(1.0_f32, color);
 
     let start_x = (world.x0 / spacing).floor() * spacing;
     let start_y = (world.y0 / spacing).floor() * spacing;
@@ -100,7 +100,10 @@ pub fn draw_grid(
             while y <= world.y1 {
                 let sy = transform.world_to_screen(Point::new(0.0, y)).y;
                 painter.line_segment(
-                    [egui::pos2(screen_rect.min.x, sy), egui::pos2(screen_rect.max.x, sy)],
+                    [
+                        egui::pos2(screen_rect.min.x, sy),
+                        egui::pos2(screen_rect.max.x, sy),
+                    ],
                     stroke,
                 );
                 y += spacing;
@@ -111,7 +114,10 @@ pub fn draw_grid(
             while x <= world.x1 {
                 let sx = transform.world_to_screen(Point::new(x, 0.0)).x;
                 painter.line_segment(
-                    [egui::pos2(sx, screen_rect.min.y), egui::pos2(sx, screen_rect.max.y)],
+                    [
+                        egui::pos2(sx, screen_rect.min.y),
+                        egui::pos2(sx, screen_rect.max.y),
+                    ],
                     stroke,
                 );
                 x += spacing;
@@ -120,7 +126,10 @@ pub fn draw_grid(
             while y <= world.y1 {
                 let sy = transform.world_to_screen(Point::new(0.0, y)).y;
                 painter.line_segment(
-                    [egui::pos2(screen_rect.min.x, sy), egui::pos2(screen_rect.max.x, sy)],
+                    [
+                        egui::pos2(screen_rect.min.x, sy),
+                        egui::pos2(screen_rect.max.x, sy),
+                    ],
                     stroke,
                 );
                 y += spacing;
