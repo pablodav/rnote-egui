@@ -11,21 +11,36 @@ pub mod toolbar;
 use canvas::{CanvasTransform, draw_document_pages, draw_grid, draw_origin_indicator};
 use eframe::egui;
 use ink_core::{
-    BrushPreset, Color, Document, DocumentLayout, PdfDocumentState, PdfProvider, ShapeKind, Stroke,
-    StrokeKey, StrokePoint,
+    BrushPreset, Color, Document, DocumentLayout, PdfDocumentState, PdfProvider, ShapeKind,
+    StorageError, Stroke, StrokeKey, StrokePoint, import_rnote_bytes, load_inkbook, save_inkbook,
 };
 use input::{
     ActiveTool, PointerSource, RoutedAction, ShapeToolMode, StylusEventQueue, StylusPhase,
-    StylusSample,
+    StylusSample, ToolMode,
 };
-use kurbo::Point;
+use kurbo::{Point, Rect};
 use pdf_cache::PdfTextureCache;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tessellate::{StrokeMeshCache, tessellate_stroke};
+
+/// File dialog or host-level I/O requests emitted by the Rnote UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileDialogRequest {
+    /// Open an existing `.inkbook`, `.rnote`, or `.pdf` file.
+    OpenDocument,
+    /// Save the active document to its current path (or prompt if unsaved).
+    SaveDocument,
+    /// Prompt for a new destination path and save the active document.
+    SaveDocumentAs,
+    /// Import a `.pdf` textbook into the active tab.
+    ImportPdf,
+}
 
 struct BackgroundTab {
     title: String,
     subtitle: String,
+    file_path: Option<PathBuf>,
     document: Document,
     transform: CanvasTransform,
     selected_strokes: Vec<StrokeKey>,
@@ -49,10 +64,26 @@ pub struct RnoteApp {
     pub active_preset: BrushPreset,
     /// Active ink color.
     pub active_color: Color,
+    /// Optional shape interior fill color (`None` = outline only).
+    pub active_fill_color: Option<Color>,
+    /// Whether swatch / custom color edits target fill color instead of stroke color.
+    pub editing_fill_color: bool,
+    /// Whether the custom RGBA color-wheel popover is open.
+    pub color_wheel_open: bool,
     /// Active base stroke width in world units.
     pub active_width: f32,
+    /// Eraser cursor radius in screen pixels.
+    pub eraser_width: f32,
+    /// Typewriter font size in world points.
+    pub typewriter_font_size: f32,
     /// Whether eraser deletes whole strokes or splits strokes at cursor.
     pub eraser_split_mode: bool,
+    /// Whether the world-origin `×` indicator is displayed on blank paper.
+    pub show_origin_indicator: bool,
+    /// Active destination path for saving the current tab.
+    pub active_file_path: Option<PathBuf>,
+    /// Optional transient status toast shown in the canvas corner.
+    pub status_message: Option<String>,
     /// Currently selected stroke keys (from Lasso tool).
     pub selected_strokes: Vec<StrokeKey>,
     /// Whether dark paper theme is active.
@@ -83,6 +114,16 @@ pub struct RnoteApp {
     selection_drag_total: (f64, f64),
     /// Shared queue for 240Hz Apple Pencil / Android stylus & multi-touch events.
     pub ios_queue: StylusEventQueue,
+    /// Active inline Typewriter edit state: `(world_anchor, draft_text, optional_existing_key)`.
+    active_text_editor: Option<(Point, String, Option<StrokeKey>)>,
+    /// Active laser pointer trail `(world_pos, app_time_s)`.
+    laser_trail: Vec<(Point, f64)>,
+    /// Active vertical space drag `(anchor_y, current_y)`.
+    vertical_space_drag: Option<(f64, f64)>,
+    /// Active marquee zoom box start in world coords.
+    zoom_box_start: Option<Point>,
+    /// Outbound host file dialog actions queued by UI buttons.
+    pending_file_requests: Vec<FileDialogRequest>,
     /// Multi-tab notebook state (`tabs[active_tab]` mirrors the active fields).
     extra_tabs: Vec<BackgroundTab>,
     active_tab: usize,
@@ -124,8 +165,16 @@ impl RnoteApp {
             input: input::InputState::default(),
             active_preset: BrushPreset::FountainPen,
             active_color: Color::BLACK,
+            active_fill_color: None,
+            editing_fill_color: false,
+            color_wheel_open: false,
             active_width: 3.5,
+            eraser_width: 14.0,
+            typewriter_font_size: 28.0,
             eraser_split_mode: true,
+            show_origin_indicator: true,
+            active_file_path: None,
+            status_message: None,
             selected_strokes: Vec::new(),
             dark_mode: false,
             sidebar_open: false,
@@ -141,9 +190,15 @@ impl RnoteApp {
             dragging_selection: false,
             selection_drag_total: (0.0, 0.0),
             ios_queue: StylusEventQueue::default(),
+            active_text_editor: None,
+            laser_trail: Vec::new(),
+            vertical_space_drag: None,
+            zoom_box_start: None,
+            pending_file_requests: Vec::new(),
             extra_tabs: vec![BackgroundTab {
                 title: "New Document".to_owned(),
                 subtitle: "Draft".to_owned(),
+                file_path: None,
                 document: Document::new(),
                 transform: CanvasTransform::default(),
                 selected_strokes: Vec::new(),
@@ -186,6 +241,7 @@ impl RnoteApp {
         self.extra_tabs.push(BackgroundTab {
             title: title.into(),
             subtitle: subtitle.into(),
+            file_path: None,
             document: doc,
             transform: CanvasTransform::default(),
             selected_strokes: Vec::new(),
@@ -201,11 +257,36 @@ impl RnoteApp {
         self.switch_tab(self.extra_tabs.len() - 1);
     }
 
+    /// Closes tab `idx` if more than one tab is open, returning `true` when closed.
+    pub fn close_tab(&mut self, idx: usize) -> bool {
+        if self.extra_tabs.len() <= 1 || idx >= self.extra_tabs.len() {
+            return false;
+        }
+        self.commit_active_text();
+        if idx == self.active_tab {
+            let next_idx = if idx > 0 { idx - 1 } else { 1 };
+            self.switch_tab(next_idx);
+            self.extra_tabs.remove(idx);
+            if self.active_tab > idx {
+                self.active_tab -= 1;
+            }
+        } else {
+            self.extra_tabs.remove(idx);
+            if self.active_tab > idx {
+                self.active_tab -= 1;
+            }
+        }
+        self.mesh_cache = StrokeMeshCache::default();
+        self.pdf_cache = PdfTextureCache::default();
+        true
+    }
+
     /// Switches the active tab index, preserving current document state.
     pub fn switch_tab(&mut self, new_idx: usize) {
         if new_idx >= self.extra_tabs.len() || new_idx == self.active_tab {
             return;
         }
+        self.commit_active_text();
         self.swap_active_tab_storage(self.active_tab);
         self.active_tab = new_idx;
         self.swap_active_tab_storage(self.active_tab);
@@ -219,11 +300,118 @@ impl RnoteApp {
         };
         std::mem::swap(&mut self.active_title, &mut slot.title);
         std::mem::swap(&mut self.active_subtitle, &mut slot.subtitle);
+        std::mem::swap(&mut self.active_file_path, &mut slot.file_path);
         std::mem::swap(&mut self.document, &mut slot.document);
         std::mem::swap(&mut self.transform, &mut slot.transform);
         std::mem::swap(&mut self.selected_strokes, &mut slot.selected_strokes);
         std::mem::swap(&mut self.pdf_provider, &mut slot.pdf_provider);
         std::mem::swap(&mut self.pdf_doc, &mut slot.pdf_doc);
+    }
+
+    /// Resets camera zoom to `100%` and returns to world origin `(0, 0)`.
+    pub fn return_to_origin(&mut self) {
+        self.transform.zoom = 1.0;
+        self.transform.offset = egui::vec2(64.0, 24.0);
+    }
+
+    /// Adjusts camera zoom so an A4 page or loaded PDF page fills the viewport width cleanly.
+    pub fn zoom_fit_width(&mut self, viewport_width: f32) {
+        let content_w = if let Some(first_page) = self.pdf_doc.pages.first() {
+            first_page.world_rect.width() as f32
+        } else if let DocumentLayout::ContinuousVerticalPages { page_width, .. } =
+            self.document.paper.layout
+        {
+            page_width as f32
+        } else {
+            793.7
+        };
+        let target_w = (viewport_width - 56.0).max(200.0);
+        let zoom = (target_w / content_w.max(100.0))
+            .clamp(CanvasTransform::MIN_ZOOM, CanvasTransform::MAX_ZOOM);
+        self.transform.zoom = zoom;
+        let origin_x = self
+            .pdf_doc
+            .pages
+            .first()
+            .map_or(0.0, |p| p.world_rect.x0 as f32);
+        self.transform.offset.x = (viewport_width - content_w * zoom) * 0.5 - origin_x * zoom;
+        self.transform.offset.y = 24.0;
+    }
+
+    /// Clears all strokes in the active document (undoable via Undo).
+    pub fn clear_document(&mut self) {
+        self.active_text_editor = None;
+        self.selected_strokes.clear();
+        let removed = self.document.clear();
+        if removed > 0 {
+            self.status_message = Some(format!("Cleared {removed} strokes (Ctrl+Z to undo)"));
+        }
+    }
+
+    /// Queues a host-level file dialog action (e.g. desktop OS Save/Open dialog).
+    pub fn request_file_action(&mut self, req: FileDialogRequest) {
+        self.pending_file_requests.push(req);
+    }
+
+    /// Drains queued file dialog requests for the platform shell to handle.
+    #[must_use]
+    pub fn take_file_requests(&mut self) -> Vec<FileDialogRequest> {
+        std::mem::take(&mut self.pending_file_requests)
+    }
+
+    /// Serializes the active document to `.inkbook` gzipped JSON bytes.
+    pub fn save_inkbook_bytes(&self) -> Result<Vec<u8>, StorageError> {
+        save_inkbook(&self.document)
+    }
+
+    /// Loads an `.inkbook` or `.rnote` byte slice into the active tab.
+    pub fn load_document_from_bytes(
+        &mut self,
+        title: impl Into<String>,
+        path: Option<PathBuf>,
+        ext: &str,
+        bytes: &[u8],
+    ) -> Result<(), StorageError> {
+        let doc = if ext.eq_ignore_ascii_case("rnote") {
+            import_rnote_bytes(bytes)?
+        } else {
+            load_inkbook(bytes)?
+        };
+        self.document = doc;
+        self.active_title = title.into();
+        self.active_subtitle = path
+            .as_ref()
+            .map_or_else(|| "Imported".to_owned(), |p| p.display().to_string());
+        self.active_file_path = path;
+        self.selected_strokes.clear();
+        self.mesh_cache = StrokeMeshCache::default();
+        self.return_to_origin();
+        Ok(())
+    }
+
+    /// Commits any active inline Typewriter editor text into the document.
+    pub fn commit_active_text(&mut self) {
+        let Some((anchor, text, existing_key)) = self.active_text_editor.take() else {
+            return;
+        };
+        let trimmed = text.trim_end().to_owned();
+        if trimmed.is_empty() {
+            if let Some(k) = existing_key {
+                self.document.remove_stroke(k);
+            }
+            return;
+        }
+        let stroke = Stroke::new_text(
+            anchor,
+            trimmed,
+            self.active_color,
+            self.typewriter_font_size,
+        );
+        if let Some(k) = existing_key {
+            self.document.replace_stroke(k, stroke);
+        } else {
+            self.document.add_stroke(stroke);
+        }
     }
 
     /// Toggles dark/light paper theme and updates default paper color accordingly.
@@ -320,18 +508,37 @@ impl RnoteApp {
                     &self.document.paper,
                     &page_clips,
                 );
-                if self.pdf_doc.pages.is_empty() {
+                if self.show_origin_indicator && self.pdf_doc.pages.is_empty() {
                     draw_origin_indicator(&painter, &self.transform, &self.document.paper);
                 }
                 self.draw_pdf_pages(ctx, &painter, rect);
                 self.handle_canvas_pointer(ui, &response);
                 self.draw_strokes(&painter, rect);
-                self.draw_overlays(&painter);
+                self.draw_overlays(&painter, ctx.input(|i| i.time));
             });
 
+        self.draw_active_text_editor(ctx);
         toolbar::draw_color_picker_pill(self, ctx, canvas_rect);
         toolbar::draw_pen_options_sidebar(self, ctx, canvas_rect);
         toolbar::draw_pen_picker_pill(self, ctx, canvas_rect);
+        if let Some(msg) = self.status_message.clone() {
+            egui::Area::new(egui::Id::new("rnote_status_toast"))
+                .pivot(egui::Align2::LEFT_BOTTOM)
+                .fixed_pos(egui::pos2(
+                    canvas_rect.min.x + 14.0,
+                    canvas_rect.max.y - 14.0,
+                ))
+                .show(ctx, |ui| {
+                    crate::theme::floating_pill_frame(ui.style(), self.dark_mode).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new(msg).size(11.5));
+                            if ui.small_button("×").clicked() {
+                                self.status_message = None;
+                            }
+                        });
+                    });
+                });
+        }
     }
 
     fn drain_ios_events(&mut self) {
@@ -433,9 +640,11 @@ impl RnoteApp {
 
         match self.input.active_tool {
             ActiveTool::Pen => self.handle_pen_drag(response),
+            ActiveTool::Shape(mode) => self.handle_shape_drag(response, mode),
+            ActiveTool::Typewriter => self.handle_typewriter_click(response),
             ActiveTool::Eraser => self.handle_eraser_drag(response),
             ActiveTool::Lasso => self.handle_lasso_drag(response),
-            ActiveTool::Shape(mode) => self.handle_shape_drag(response, mode),
+            ActiveTool::Tools(mode) => self.handle_tools_drag(ui, response, mode),
         }
     }
 
@@ -473,7 +682,8 @@ impl RnoteApp {
             && let Some(pos) = response.interact_pointer_pos()
         {
             let world = self.transform.screen_to_world(pos);
-            let radius = 14.0 / f64::from(self.transform.zoom.max(0.25));
+            let radius =
+                f64::from(self.eraser_width.max(2.0)) / f64::from(self.transform.zoom.max(0.25));
             self.document
                 .erase_at(world, radius, self.eraser_split_mode);
         }
@@ -533,9 +743,15 @@ impl RnoteApp {
         {
             let end = self.transform.screen_to_world(pos);
             let shape = build_shape(mode, start, end);
-            self.active_stroke = Some(Stroke::new_shape(
+            let fill = if matches!(mode, ShapeToolMode::Rectangle | ShapeToolMode::Ellipse) {
+                self.active_fill_color
+            } else {
+                None
+            };
+            self.active_stroke = Some(Stroke::new_filled_shape(
                 shape,
                 self.active_color,
+                fill,
                 self.active_width,
             ));
         } else if response.drag_stopped_by(egui::PointerButton::Primary) {
@@ -543,6 +759,154 @@ impl RnoteApp {
             if let Some(stroke) = self.active_stroke.take() {
                 self.document.add_stroke(stroke);
             }
+        }
+    }
+
+    fn handle_typewriter_click(&mut self, response: &egui::Response) {
+        if response.clicked_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.commit_active_text();
+            let world = self.transform.screen_to_world(pos);
+            let hit = self
+                .document
+                .visible_strokes(Rect::from_center_size(world, (24.0, 24.0)))
+                .into_iter()
+                .rev()
+                .find_map(|(k, s)| {
+                    if s.text.is_some() && s.bounds().inflate(8.0, 8.0).contains(world) {
+                        Some((k, s))
+                    } else {
+                        None
+                    }
+                });
+            if let Some((k, s)) = hit {
+                let anchor = s.points.first().map_or(world, |p| p.pos);
+                let txt = s.text.clone().unwrap_or_default();
+                self.typewriter_font_size = s.base_width;
+                self.active_text_editor = Some((anchor, txt, Some(k)));
+            } else {
+                self.active_text_editor = Some((world, String::new(), None));
+            }
+        }
+    }
+
+    fn handle_tools_drag(&mut self, ui: &egui::Ui, response: &egui::Response, mode: ToolMode) {
+        match mode {
+            ToolMode::VerticalSpace => {
+                if response.drag_started_by(egui::PointerButton::Primary)
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    let wy = self.transform.screen_to_world(pos).y;
+                    self.vertical_space_drag = Some((wy, wy));
+                } else if response.dragged_by(egui::PointerButton::Primary)
+                    && let Some((anchor_y, _)) = self.vertical_space_drag
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    let wy = self.transform.screen_to_world(pos).y;
+                    self.vertical_space_drag = Some((anchor_y, wy));
+                } else if response.drag_stopped_by(egui::PointerButton::Primary)
+                    && let Some((anchor_y, current_y)) = self.vertical_space_drag.take()
+                {
+                    self.document
+                        .insert_vertical_space(anchor_y, current_y - anchor_y);
+                }
+            }
+            ToolMode::Zoom => {
+                if response.drag_started_by(egui::PointerButton::Primary)
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    self.zoom_box_start = Some(self.transform.screen_to_world(pos));
+                } else if response.drag_stopped_by(egui::PointerButton::Primary)
+                    && let Some(start) = self.zoom_box_start.take()
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    let end = self.transform.screen_to_world(pos);
+                    let world_box = Rect::from_points(start, end);
+                    if world_box.width() > 24.0 && world_box.height() > 24.0 {
+                        let vp = response.rect;
+                        let zx = vp.width() / world_box.width() as f32;
+                        let zy = vp.height() / world_box.height() as f32;
+                        let target_zoom = zx
+                            .min(zy)
+                            .clamp(CanvasTransform::MIN_ZOOM, CanvasTransform::MAX_ZOOM);
+                        self.transform.zoom = target_zoom;
+                        let center = world_box.center();
+                        self.transform.offset = egui::vec2(
+                            vp.center().x - (center.x as f32) * target_zoom,
+                            vp.center().y - (center.y as f32) * target_zoom,
+                        );
+                    }
+                }
+            }
+            ToolMode::Laser => {
+                let now = ui.input(|i| i.time);
+                self.laser_trail.retain(|&(_, t)| now - t <= 1.2);
+                if response.dragged_by(egui::PointerButton::Primary)
+                    && let Some(pos) = response.interact_pointer_pos()
+                {
+                    self.laser_trail
+                        .push((self.transform.screen_to_world(pos), now));
+                    ui.ctx().request_repaint();
+                } else if !self.laser_trail.is_empty() {
+                    ui.ctx().request_repaint();
+                }
+            }
+        }
+    }
+
+    fn draw_active_text_editor(&mut self, ctx: &egui::Context) {
+        let Some((anchor, _, _)) = self.active_text_editor else {
+            return;
+        };
+        let screen_pos = self.transform.world_to_screen(anchor);
+        let mut should_commit = false;
+        let mut should_cancel = false;
+        let mut text_draft = self
+            .active_text_editor
+            .as_ref()
+            .map(|(_, s, _)| s.clone())
+            .unwrap_or_default();
+
+        egui::Area::new(egui::Id::new("rnote_typewriter_editor"))
+            .fixed_pos(screen_pos)
+            .show(ctx, |ui| {
+                crate::theme::floating_pill_frame(ui.style(), self.dark_mode).show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        let font_sz =
+                            (self.typewriter_font_size * self.transform.zoom).clamp(10.0, 72.0);
+                        let edit = egui::TextEdit::multiline(&mut text_draft)
+                            .desired_width(280.0)
+                            .desired_rows(2)
+                            .font(egui::FontId::proportional(font_sz))
+                            .hint_text("Type note text...");
+                        let resp = ui.add(edit);
+                        resp.request_focus();
+                        ui.horizontal(|ui| {
+                            if ui.button("Apply").clicked()
+                                || (ui.input(|i| {
+                                    i.modifiers.command && i.key_pressed(egui::Key::Enter)
+                                }))
+                            {
+                                should_commit = true;
+                            }
+                            if ui.button("Cancel").clicked()
+                                || ui.input(|i| i.key_pressed(egui::Key::Escape))
+                            {
+                                should_cancel = true;
+                            }
+                        });
+                    });
+                });
+            });
+
+        if let Some((_, ref mut stored, _)) = self.active_text_editor {
+            *stored = text_draft;
+        }
+        if should_cancel {
+            self.active_text_editor = None;
+        } else if should_commit {
+            self.commit_active_text();
         }
     }
 
@@ -600,6 +964,20 @@ impl RnoteApp {
             .retain_keys(|k| doc.get_stroke(*k).is_some());
 
         for (key, stroke) in doc.visible_strokes(viewport) {
+            if let Some(text) = &stroke.text {
+                if let Some(pt) = stroke.points.first() {
+                    let spos = self.transform.world_to_screen(pt.pos);
+                    let font_px = (stroke.base_width * self.transform.zoom).clamp(6.0, 160.0);
+                    painter.text(
+                        spos,
+                        egui::Align2::LEFT_TOP,
+                        text,
+                        egui::FontId::proportional(font_px),
+                        theme::to_egui_color(stroke.color),
+                    );
+                }
+                continue;
+            }
             let mesh = self.mesh_cache.get_or_build(key, stroke, &self.transform);
             if !mesh.is_empty() {
                 painter.add(egui::Shape::mesh(mesh));
@@ -613,7 +991,60 @@ impl RnoteApp {
         }
     }
 
-    fn draw_overlays(&self, painter: &egui::Painter) {
+    fn draw_overlays(&mut self, painter: &egui::Painter, now_s: f64) {
+        self.laser_trail.retain(|&(_, t)| now_s - t <= 1.2);
+        if self.laser_trail.len() >= 2 {
+            for win in self.laser_trail.windows(2) {
+                let age = (now_s - win[1].1).clamp(0.0, 1.2);
+                let alpha = ((1.0 - age / 1.2) * 230.0) as u8;
+                let a = self.transform.world_to_screen(win[0].0);
+                let b = self.transform.world_to_screen(win[1].0);
+                painter.line_segment(
+                    [a, b],
+                    egui::Stroke::new(
+                        4.0_f32,
+                        egui::Color32::from_rgba_unmultiplied(235, 45, 45, alpha),
+                    ),
+                );
+            }
+        }
+        if let Some((anchor_y, current_y)) = self.vertical_space_drag {
+            let ya = self.transform.world_to_screen(Point::new(0.0, anchor_y)).y;
+            let yc = self.transform.world_to_screen(Point::new(0.0, current_y)).y;
+            let x0 = painter.clip_rect().min.x;
+            let x1 = painter.clip_rect().max.x;
+            let blue = egui::Color32::from_rgb(53, 132, 228);
+            painter.rect_filled(
+                egui::Rect::from_min_max(egui::pos2(x0, ya.min(yc)), egui::pos2(x1, ya.max(yc))),
+                0.0,
+                egui::Color32::from_rgba_unmultiplied(53, 132, 228, 28),
+            );
+            painter.line_segment(
+                [egui::pos2(x0, ya), egui::pos2(x1, ya)],
+                egui::Stroke::new(1.5_f32, blue),
+            );
+            painter.line_segment(
+                [egui::pos2(x0, yc), egui::pos2(x1, yc)],
+                egui::Stroke::new(1.5_f32, blue),
+            );
+        }
+        if let Some(start) = self.zoom_box_start
+            && let Some(hover) = painter.ctx().input(|i| i.pointer.hover_pos())
+        {
+            let sa = self.transform.world_to_screen(start);
+            let rect = egui::Rect::from_two_pos(sa, hover);
+            painter.rect_filled(
+                rect,
+                0.0,
+                egui::Color32::from_rgba_unmultiplied(53, 132, 228, 32),
+            );
+            painter.rect_stroke(
+                rect,
+                0.0,
+                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(53, 132, 228)),
+                egui::StrokeKind::Outside,
+            );
+        }
         if self.lasso_polygon.len() >= 2 {
             let pts: Vec<egui::Pos2> = self
                 .lasso_polygon
@@ -794,5 +1225,89 @@ mod tests {
         });
         harness.run();
         assert_eq!(harness.state().document.stroke_count(), 1);
+    }
+
+    #[test]
+    fn parity_controls_tabs_save_color_wheel_and_menus_work() {
+        let mut app = RnoteApp::new();
+        app.document.add_stroke(Stroke::new_text(
+            Point::new(50.0, 50.0),
+            "Title Note".to_owned(),
+            Color::BLACK,
+            28.0,
+        ));
+        app.document.add_stroke(Stroke::new_filled_shape(
+            ShapeKind::Rectangle {
+                p0: Point::new(50.0, 100.0),
+                p1: Point::new(220.0, 190.0),
+            },
+            Color::BLUE,
+            Some(Color::HIGHLIGHTER_YELLOW),
+            3.0,
+        ));
+
+        let saved_bytes = app.save_inkbook_bytes().expect("save serializes");
+        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        harness.run();
+
+        // Switch to Typewriter & Tools pills
+        harness.get_by_label("Typewriter").click();
+        harness.run();
+        assert_eq!(harness.state().input.active_tool, ActiveTool::Typewriter);
+
+        harness.get_by_label("Tools").click();
+        harness.run();
+        assert_eq!(
+            harness.state().input.active_tool,
+            ActiveTool::Tools(ToolMode::VerticalSpace)
+        );
+        harness.get_by_label("Laser Pointer").click();
+        harness.run();
+        assert_eq!(
+            harness.state().input.active_tool,
+            ActiveTool::Tools(ToolMode::Laser)
+        );
+
+        // Toggle fill color target & custom color wheel popover
+        harness.get_by_label("Fill Color Target").click();
+        harness.run();
+        assert!(harness.state().editing_fill_color);
+        assert!(harness.state().active_fill_color.is_some());
+
+        harness.get_by_label("Custom Color Picker").click();
+        harness.run();
+        assert!(harness.state().color_wheel_open);
+
+        // Trigger Save Document request
+        harness.get_by_label("Save Document").click();
+        harness.run();
+        assert_eq!(
+            harness.state_mut().take_file_requests(),
+            vec![FileDialogRequest::SaveDocument]
+        );
+
+        // Open Canvas Menu -> Clear Document & undo restore
+        harness.get_by_label("Canvas Menu").click();
+        harness.run();
+        harness.get_by_label("Clear Document").click();
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 0);
+        assert!(harness.state_mut().document.undo());
+        assert_eq!(harness.state().document.stroke_count(), 2);
+
+        // Add and close second tab
+        harness.get_by_label("New Tab").click();
+        harness.run();
+        assert_eq!(harness.state().tab_count(), 2);
+        harness.get_by_label("Close Tab Document 2").click();
+        harness.run();
+        assert_eq!(harness.state().tab_count(), 1);
+
+        // Verify .inkbook reload preserves typewriter text & filled shape
+        harness
+            .state_mut()
+            .load_document_from_bytes("Reloaded", None, "inkbook", &saved_bytes)
+            .expect("reload succeeds");
+        assert_eq!(harness.state().document.stroke_count(), 2);
     }
 }

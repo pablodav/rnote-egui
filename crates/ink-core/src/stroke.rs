@@ -76,8 +76,10 @@ pub enum BrushPreset {
     FountainPen,
     /// Constant-width fineliner.
     Fineliner,
-    /// Semi-transparent highlighter rendered beneath regular ink.
+    /// Highlighter preset (translucent stroke below standard ink).
     Highlighter,
+    /// Textured bristle brush with organic edge modulation.
+    Textured,
 }
 
 /// Logical Z-ordering layer for a stroke.
@@ -191,6 +193,12 @@ pub struct Stroke {
     /// Optional parametric shape override.
     #[serde(default)]
     pub shape: Option<ShapeKind>,
+    /// Optional fill color for closed parametric shapes (Rectangle, Ellipse).
+    #[serde(default)]
+    pub fill_color: Option<Color>,
+    /// Optional typewriter text block (anchor stored in `points[0]`, font size in `base_width`).
+    #[serde(default)]
+    pub text: Option<String>,
     /// Stroke color.
     pub color: Color,
     /// Base stroke width in world units.
@@ -214,11 +222,15 @@ impl Stroke {
     ) -> Self {
         let layer = match preset {
             BrushPreset::Highlighter => StrokeLayer::Highlighter,
-            BrushPreset::FountainPen | BrushPreset::Fineliner => StrokeLayer::UserInk,
+            BrushPreset::FountainPen | BrushPreset::Fineliner | BrushPreset::Textured => {
+                StrokeLayer::UserInk
+            }
         };
         let mut stroke = Self {
             points,
             shape: None,
+            fill_color: None,
+            text: None,
             color,
             base_width: base_width.max(0.25),
             preset,
@@ -232,11 +244,42 @@ impl Stroke {
     /// Creates a new parametric shape stroke.
     #[must_use]
     pub fn new_shape(shape: ShapeKind, color: Color, base_width: f32) -> Self {
+        Self::new_filled_shape(shape, color, None, base_width)
+    }
+
+    /// Creates a new parametric shape stroke with an optional interior fill color.
+    #[must_use]
+    pub fn new_filled_shape(
+        shape: ShapeKind,
+        color: Color,
+        fill_color: Option<Color>,
+        base_width: f32,
+    ) -> Self {
         let mut stroke = Self {
             points: Vec::new(),
             shape: Some(shape),
+            fill_color,
+            text: None,
             color,
             base_width: base_width.max(0.25),
+            preset: BrushPreset::Fineliner,
+            layer: StrokeLayer::UserInk,
+            bounds: Rect::ZERO,
+        };
+        stroke.recompute_bounds();
+        stroke
+    }
+
+    /// Creates a new typewriter text stroke anchored at `pos` with font size `font_size`.
+    #[must_use]
+    pub fn new_text(pos: Point, text: String, color: Color, font_size: f32) -> Self {
+        let mut stroke = Self {
+            points: vec![StrokePoint::new(pos.x, pos.y, 1.0, 0.0)],
+            shape: None,
+            fill_color: None,
+            text: Some(text),
+            color,
+            base_width: font_size.clamp(8.0, 144.0),
             preset: BrushPreset::Fineliner,
             layer: StrokeLayer::UserInk,
             bounds: Rect::ZERO,
@@ -304,6 +347,21 @@ impl Stroke {
 
     /// Recomputes the bounding box from scratch.
     pub fn recompute_bounds(&mut self) {
+        if let Some(text) = &self.text {
+            let anchor = self.points.first().map_or(Point::ZERO, |p| p.pos);
+            let font_sz = f64::from(self.base_width.clamp(8.0, 144.0));
+            let line_count = text.lines().count().max(1) as f64;
+            let max_chars = text
+                .lines()
+                .map(|l| l.chars().count())
+                .max()
+                .unwrap_or(1)
+                .max(1) as f64;
+            let w = (max_chars * font_sz * 0.60).max(font_sz * 1.5);
+            let h = line_count * font_sz * 1.35;
+            self.bounds = Rect::new(anchor.x, anchor.y, anchor.x + w, anchor.y + h);
+            return;
+        }
         let pad = f64::from(self.base_width) * 0.75;
         if let Some(shape) = &self.shape {
             let pts = shape.to_sample_points();
@@ -331,6 +389,9 @@ impl Stroke {
     /// Checks whether any segment or point of the stroke intersects a circular eraser cursor.
     #[must_use]
     pub fn intersects_circle(&self, center: Point, radius: f64) -> bool {
+        if self.text.is_some() {
+            return self.bounds.inflate(radius, radius).contains(center);
+        }
         let effective_r = radius + f64::from(self.base_width) * 0.5;
         let r_sq = effective_r * effective_r;
 
@@ -347,10 +408,10 @@ impl Stroke {
     }
 
     /// Splits a freehand stroke at points inside the eraser circle, returning remaining sub-strokes.
-    /// Parametric shapes return empty if hit (deleted whole).
+    /// Parametric shapes and typewriter text return empty if hit (deleted whole).
     #[must_use]
     pub fn split_by_eraser(&self, center: Point, radius: f64) -> Vec<Self> {
-        if self.shape.is_some() {
+        if self.shape.is_some() || self.text.is_some() {
             return if self.intersects_circle(center, radius) {
                 Vec::new()
             } else {
@@ -392,6 +453,15 @@ impl Stroke {
     pub fn is_enclosed_by_polygon(&self, polygon: &[Point]) -> bool {
         if polygon.len() < 3 {
             return false;
+        }
+        if self.text.is_some() {
+            let corners = [
+                Point::new(self.bounds.x0, self.bounds.y0),
+                Point::new(self.bounds.x1, self.bounds.y0),
+                Point::new(self.bounds.x1, self.bounds.y1),
+                Point::new(self.bounds.x0, self.bounds.y1),
+            ];
+            return corners.iter().all(|&p| point_in_polygon(p, polygon));
         }
         if let Some(shape) = &self.shape {
             let pts = shape.to_sample_points();

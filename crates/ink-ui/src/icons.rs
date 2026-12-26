@@ -29,8 +29,12 @@ pub enum Icon {
     BrushSolid,
     /// Highlighter marker brush style.
     BrushMarker,
+    /// Textured bristle brush style.
+    BrushTextured,
     /// Shaper tool.
     PenShaper,
+    /// Typewriter text tool.
+    PenTypewriter,
     /// Eraser tool.
     PenEraser,
     /// Eraser split colliding strokes mode.
@@ -41,6 +45,24 @@ pub enum Icon {
     PenSelector,
     /// Lasso polygon selector mode.
     SelectorPolygon,
+    /// Canvas tools (vertical space, zoom, laser).
+    PenTools,
+    /// Laser pointer tool.
+    ToolsLaser,
+    /// Vertical space insertion tool.
+    ToolsVerticalSpace,
+    /// Drag zoom box tool.
+    ToolsZoom,
+    /// Zoom in (`+`).
+    ZoomIn,
+    /// Zoom out (`-`).
+    ZoomOut,
+    /// Zoom to fit page width.
+    ZoomFitWidth,
+    /// Return camera to document origin `(0, 0)`.
+    ReturnOrigin,
+    /// Close tab or popover.
+    WindowClose,
     /// Undo action.
     Undo,
     /// Redo action.
@@ -88,7 +110,13 @@ impl Icon {
             Self::BrushMarker => {
                 egui::include_image!("../assets/icons/pen-brush-style-marker-symbolic.svg")
             }
+            Self::BrushTextured => {
+                egui::include_image!("../assets/icons/pen-brush-style-textured-symbolic.svg")
+            }
             Self::PenShaper => egui::include_image!("../assets/icons/pen-shaper-symbolic.svg"),
+            Self::PenTypewriter => {
+                egui::include_image!("../assets/icons/pen-typewriter-symbolic.svg")
+            }
             Self::PenEraser => egui::include_image!("../assets/icons/pen-eraser-symbolic.svg"),
             Self::EraserSplit => egui::include_image!(
                 "../assets/icons/pen-eraser-split-colliding-strokes-symbolic.svg"
@@ -99,6 +127,27 @@ impl Icon {
             Self::PenSelector => egui::include_image!("../assets/icons/pen-selector-symbolic.svg"),
             Self::SelectorPolygon => {
                 egui::include_image!("../assets/icons/pen-selector-polygon-symbolic.svg")
+            }
+            Self::PenTools => egui::include_image!("../assets/icons/pen-tools-symbolic.svg"),
+            Self::ToolsLaser => {
+                egui::include_image!("../assets/icons/pen-tools-laser-symbolic.svg")
+            }
+            Self::ToolsVerticalSpace => {
+                egui::include_image!("../assets/icons/pen-tools-verticalspacetool-symbolic.svg")
+            }
+            Self::ToolsZoom => {
+                egui::include_image!("../assets/icons/pen-tools-zoomtool-symbolic.svg")
+            }
+            Self::ZoomIn => egui::include_image!("../assets/icons/zoom-in-symbolic.svg"),
+            Self::ZoomOut => egui::include_image!("../assets/icons/zoom-out-symbolic.svg"),
+            Self::ZoomFitWidth => {
+                egui::include_image!("../assets/icons/zoom-fit-width-symbolic.svg")
+            }
+            Self::ReturnOrigin => {
+                egui::include_image!("../assets/icons/return-origin-page-symbolic.svg")
+            }
+            Self::WindowClose => {
+                egui::include_image!("../assets/icons/window-close-symbolic.svg")
             }
             Self::Undo => egui::include_image!("../assets/icons/edit-undo-symbolic.svg"),
             Self::Redo => egui::include_image!("../assets/icons/edit-redo-symbolic.svg"),

@@ -26,6 +26,18 @@ pub fn to_egui_color(c: Color) -> egui::Color32 {
     )
 }
 
+/// Converts an `egui::Color32` into an `ink_core::Color`.
+#[must_use]
+pub fn from_egui_color(c: egui::Color32) -> Color {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    Color::new(
+        f32::from(r) / 255.0,
+        f32::from(g) / 255.0,
+        f32::from(b) / 255.0,
+        f32::from(a) / 255.0,
+    )
+}
+
 /// Applies clean Libadwaita-inspired light or dark visuals to the `egui::Context`.
 pub fn apply_theme(ctx: &egui::Context, dark_mode: bool) {
     let mut visuals = if dark_mode {

@@ -245,20 +245,27 @@ fn screenshot_04_isometric_a4_lasso_selection() {
     app.transform.zoom = 0.80;
     app.transform.offset = egui::vec2(345.0, 92.0);
 
-    app.document.add_stroke(Stroke::new_shape(
+    app.document.add_stroke(Stroke::new_filled_shape(
         ShapeKind::Ellipse {
             p0: Point::new(160.0, 170.0),
             p1: Point::new(420.0, 350.0),
         },
         Color::new(0.45, 0.75, 0.98, 1.0),
+        Some(Color::new(0.20, 0.50, 0.85, 0.22)),
         4.0,
+    ));
+    app.document.add_stroke(Stroke::new_text(
+        Point::new(175.0, 240.0),
+        "A4 Isometric Study".to_owned(),
+        Color::new(0.95, 0.96, 0.98, 1.0),
+        22.0,
     ));
     app.document.add_stroke(sample_wave_stroke(
         140.0,
         430.0,
         Color::new(0.96, 0.76, 0.07, 1.0),
         5.5,
-        BrushPreset::FountainPen,
+        BrushPreset::Textured,
     ));
 
     let mut harness = Harness::builder()

@@ -15,18 +15,33 @@ pub enum ShapeToolMode {
     Arrow,
 }
 
+/// Utility mode for Rnote's Tools pen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolMode {
+    /// Insert vertical gap by shifting lower strokes down/up.
+    VerticalSpace,
+    /// Drag a marquee box to zoom to region.
+    Zoom,
+    /// Ephemeral red laser pointer trail.
+    Laser,
+}
+
 /// Active editing tool selected in the floating toolbar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ActiveTool {
     /// Freehand ink pen.
     #[default]
     Pen,
+    /// Parametric geometric shape tool.
+    Shape(ShapeToolMode),
+    /// Typewriter text placement and editing tool.
+    Typewriter,
     /// Stroke eraser.
     Eraser,
     /// Lasso selection.
     Lasso,
-    /// Parametric geometric shape tool.
-    Shape(ShapeToolMode),
+    /// Canvas utilities (vertical space, zoom box, laser pointer).
+    Tools(ToolMode),
 }
 
 /// Lifecycle phase of a hardware stylus sample (Apple Pencil / tablet pen).
@@ -197,13 +212,17 @@ pub enum RoutedAction {
     IgnoredPalm,
 }
 
-/// Input state tracking stylus activity for palm rejection.
+/// Input state tracking stylus activity, touch-drawing preference, and palm rejection.
 #[derive(Debug, Default)]
 pub struct InputState {
     /// Currently selected tool.
     pub active_tool: ActiveTool,
     /// Whether a stylus stroke is currently in progress.
     pub stylus_active: bool,
+    /// Whether single-finger touch draws ink (when stylus is inactive).
+    pub touch_drawing: bool,
+    /// Whether two-finger pinch/zoom gestures are blocked.
+    pub block_pinch_zoom: bool,
 }
 
 impl InputState {
@@ -213,10 +232,14 @@ impl InputState {
         match source {
             PointerSource::Stylus | PointerSource::Mouse => RoutedAction::Tool,
             PointerSource::Touch => {
-                if self.stylus_active || touch_count < 2 {
+                if self.stylus_active {
                     RoutedAction::IgnoredPalm
-                } else {
+                } else if touch_count >= 2 && !self.block_pinch_zoom {
                     RoutedAction::PanZoom
+                } else if touch_count == 1 && self.touch_drawing {
+                    RoutedAction::Tool
+                } else {
+                    RoutedAction::IgnoredPalm
                 }
             }
         }
@@ -272,5 +295,30 @@ mod tests {
         assert_eq!(drained[0].phase, StylusPhase::Began);
         assert_eq!(drained[1].phase, StylusPhase::Moved);
         assert!(queue.drain_stylus().is_empty());
+    }
+
+    #[test]
+    fn touch_drawing_and_pinch_block_flags_control_routing() {
+        let mut state = InputState::default();
+        assert_eq!(
+            state.route_pointer(PointerSource::Touch, 1),
+            RoutedAction::IgnoredPalm
+        );
+        state.touch_drawing = true;
+        assert_eq!(
+            state.route_pointer(PointerSource::Touch, 1),
+            RoutedAction::Tool
+        );
+        state.stylus_active = true;
+        assert_eq!(
+            state.route_pointer(PointerSource::Touch, 1),
+            RoutedAction::IgnoredPalm
+        );
+        state.stylus_active = false;
+        state.block_pinch_zoom = true;
+        assert_eq!(
+            state.route_pointer(PointerSource::Touch, 2),
+            RoutedAction::IgnoredPalm
+        );
     }
 }

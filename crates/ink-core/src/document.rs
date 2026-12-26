@@ -322,6 +322,65 @@ impl Document {
         }
     }
 
+    /// Removes all strokes from the document in a single undoable batch.
+    pub fn clear(&mut self) -> usize {
+        let keys: Vec<StrokeKey> = self.draw_order.clone();
+        if keys.is_empty() {
+            return 0;
+        }
+        let mut cmds = Vec::with_capacity(keys.len());
+        for key in keys {
+            if let Some(stroke) = self.remove_stroke_raw(key) {
+                cmds.push(UndoCommand::RemoveStroke { key, stroke });
+            }
+        }
+        let count = cmds.len();
+        if !cmds.is_empty() {
+            self.undo_stack.push(UndoCommand::Batch(cmds));
+            self.redo_stack.clear();
+        }
+        count
+    }
+
+    /// Shifts all strokes whose top edge (`bounds().y0`) is at or below `y_threshold` vertically
+    /// by `delta_y` as one undoable command. Returns the number of translated strokes.
+    pub fn insert_vertical_space(&mut self, y_threshold: f64, delta_y: f64) -> usize {
+        if delta_y.abs() <= f64::EPSILON {
+            return 0;
+        }
+        let keys: Vec<StrokeKey> = self
+            .draw_order
+            .iter()
+            .copied()
+            .filter(|&k| {
+                self.strokes
+                    .get(k)
+                    .is_some_and(|s| s.bounds().y0 >= y_threshold)
+            })
+            .collect();
+        let count = keys.len();
+        self.translate_strokes(&keys, 0.0, delta_y, true);
+        count
+    }
+
+    /// Replaces `key` with `replacement` in one atomic undoable batch.
+    pub fn replace_stroke(&mut self, key: StrokeKey, replacement: Stroke) -> Option<StrokeKey> {
+        let old_stroke = self.remove_stroke_raw(key)?;
+        let new_key = self.insert_stroke_raw(replacement.clone());
+        self.undo_stack.push(UndoCommand::Batch(vec![
+            UndoCommand::RemoveStroke {
+                key,
+                stroke: old_stroke,
+            },
+            UndoCommand::AddStroke {
+                key: new_key,
+                stroke: replacement,
+            },
+        ]));
+        self.redo_stack.clear();
+        Some(new_key)
+    }
+
     fn apply_undo_cmd(
         &mut self,
         cmd: UndoCommand,
@@ -750,5 +809,51 @@ mod tests {
         assert_eq!(stroke.points[0].pos, Point::new(10.0, 20.0));
         assert!(doc.redo());
         assert_eq!(doc.stroke_count(), 0);
+    }
+
+    #[test]
+    fn clear_and_insert_vertical_space_are_undoable() {
+        let mut doc = Document::new();
+        doc.add_stroke(Stroke::new(
+            vec![StrokePoint::new(10.0, 40.0, 0.5, 0.0)],
+            Color::BLACK,
+            3.0,
+            BrushPreset::Textured,
+        ));
+        doc.add_stroke(Stroke::new_text(
+            Point::new(20.0, 220.0),
+            "Section B".to_owned(),
+            Color::BLUE,
+            24.0,
+        ));
+        doc.add_stroke(Stroke::new_filled_shape(
+            crate::stroke::ShapeKind::Rectangle {
+                p0: Point::new(40.0, 280.0),
+                p1: Point::new(140.0, 340.0),
+            },
+            Color::BLACK,
+            Some(Color::HIGHLIGHTER_YELLOW),
+            2.5,
+        ));
+
+        let shifted = doc.insert_vertical_space(150.0, 75.0);
+        assert_eq!(shifted, 2);
+        let texts: Vec<_> = doc
+            .iter_strokes()
+            .filter_map(|(_, s)| s.text.as_ref().map(|t| (t.as_str(), s.points[0].pos.y)))
+            .collect();
+        assert_eq!(texts, vec![("Section B", 295.0)]);
+
+        assert!(doc.undo());
+        let texts_after_undo: Vec<_> = doc
+            .iter_strokes()
+            .filter_map(|(_, s)| s.text.as_ref().map(|t| (t.as_str(), s.points[0].pos.y)))
+            .collect();
+        assert_eq!(texts_after_undo, vec![("Section B", 220.0)]);
+
+        assert_eq!(doc.clear(), 3);
+        assert_eq!(doc.stroke_count(), 0);
+        assert!(doc.undo());
+        assert_eq!(doc.stroke_count(), 3);
     }
 }

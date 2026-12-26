@@ -1,9 +1,9 @@
 //! Rnote-faithful HeaderBar, Document Tabs, Sidebar, ColorPicker, PenOptions, and PenPicker overlays.
 
-use crate::RnoteApp;
 use crate::icons::{Icon, icon_button};
-use crate::input::{ActiveTool, ShapeToolMode};
-use crate::theme::{RNOTE_SWATCHES, floating_pill_frame, to_egui_color};
+use crate::input::{ActiveTool, ShapeToolMode, ToolMode};
+use crate::theme::{RNOTE_SWATCHES, floating_pill_frame, from_egui_color, to_egui_color};
+use crate::{FileDialogRequest, RnoteApp};
 use eframe::egui;
 use ink_core::{BrushPreset, Color, DocumentLayout, GridStyle};
 
@@ -45,37 +45,152 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                 }
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let zoom_pct = (app.transform.zoom * 100.0).round() as u32;
-                    let canvas_menu = ui.menu_button(format!("{zoom_pct}%"), |ui| {
-                        ui.label(egui::RichText::new("Canvas & View").strong());
-                        ui.horizontal(|ui| {
-                            if ui.button("−").clicked() {
-                                app.transform.zoom = (app.transform.zoom * 0.8).max(0.1);
+                    // Rightmost: App Menu (MiscMenu)
+                    let app_menu_resp = icon_button(ui, Icon::MiscMenu, false, "App Menu");
+                    let app_popup_id = ui.make_persistent_id("rnote_app_menu_popup");
+                    if app_menu_resp.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(app_popup_id));
+                    }
+                    egui::popup_below_widget(
+                        ui,
+                        app_popup_id,
+                        &app_menu_resp,
+                        egui::PopupCloseBehavior::CloseOnClickOutside,
+                        |ui| {
+                            ui.set_min_width(185.0);
+                            ui.label(egui::RichText::new("Application").strong());
+                            if ui
+                                .button(if app.dark_mode {
+                                    "☀ Light Paper Theme"
+                                } else {
+                                    "🌙 Dark Paper Theme"
+                                })
+                                .clicked()
+                            {
+                                app.toggle_dark_mode();
+                                ui.memory_mut(|m| m.close_popup());
                             }
-                            if ui.button("100%").clicked() {
-                                app.transform.zoom = 1.0;
+                            ui.separator();
+                            if ui.button("New Tab").clicked() {
+                                app.add_new_tab();
+                                ui.memory_mut(|m| m.close_popup());
                             }
-                            if ui.button("+").clicked() {
-                                app.transform.zoom = (app.transform.zoom * 1.25).min(8.0);
+                            if ui.button("Open Document…").clicked() {
+                                app.request_file_action(FileDialogRequest::OpenDocument);
+                                ui.memory_mut(|m| m.close_popup());
                             }
-                        });
-                        ui.separator();
-                        if ui
-                            .button(if app.dark_mode {
-                                "Light Paper"
-                            } else {
-                                "Dark Paper"
-                            })
-                            .clicked()
-                        {
-                            app.toggle_dark_mode();
-                            ui.close_menu();
-                        }
-                    });
-                    canvas_menu.response.on_hover_text("Canvas & Zoom Menu");
+                            if ui.button("Import PDF…").clicked() {
+                                app.request_file_action(FileDialogRequest::ImportPdf);
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                            ui.separator();
+                            if ui.button("Save").clicked() {
+                                app.request_file_action(FileDialogRequest::SaveDocument);
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                            if ui.button("Save As…").clicked() {
+                                app.request_file_action(FileDialogRequest::SaveDocumentAs);
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                            ui.separator();
+                            if ui
+                                .button(if app.focus_mode {
+                                    "Exit Focus Mode"
+                                } else {
+                                    "Focus Mode"
+                                })
+                                .clicked()
+                            {
+                                app.focus_mode = !app.focus_mode;
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                        },
+                    );
 
-                    let _ = icon_button(ui, Icon::CanvasMenu, false, "Canvas Actions");
-                    let _ = icon_button(ui, Icon::Save, false, "Save Document");
+                    // Canvas & View Menu (CanvasMenu icon + zoom percentage)
+                    let canvas_menu_resp = icon_button(ui, Icon::CanvasMenu, false, "Canvas Menu");
+                    let canvas_popup_id = ui.make_persistent_id("rnote_canvas_menu_popup");
+                    if canvas_menu_resp.clicked() {
+                        ui.memory_mut(|m| m.toggle_popup(canvas_popup_id));
+                    }
+                    let zoom_pct = (app.transform.zoom * 100.0).round() as u32;
+                    let zoom_label_resp = ui
+                        .add(
+                            egui::Button::new(
+                                egui::RichText::new(format!("{zoom_pct}%")).size(12.0),
+                            )
+                            .min_size(egui::vec2(44.0, 26.0))
+                            .corner_radius(egui::CornerRadius::same(7)),
+                        )
+                        .on_hover_text("Reset Zoom to 100%");
+                    zoom_label_resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Zoom Reset")
+                    });
+                    if zoom_label_resp.clicked() {
+                        app.transform.zoom = 1.0;
+                    }
+
+                    egui::popup_below_widget(
+                        ui,
+                        canvas_popup_id,
+                        &canvas_menu_resp,
+                        egui::PopupCloseBehavior::CloseOnClickOutside,
+                        |ui| {
+                            ui.set_min_width(210.0);
+                            ui.label(egui::RichText::new("Zoom & Navigation").strong());
+                            ui.horizontal(|ui| {
+                                if icon_button(ui, Icon::ZoomOut, false, "Zoom Out").clicked() {
+                                    app.transform.zoom = (app.transform.zoom * 0.8).max(0.1);
+                                }
+                                if ui.button(format!("{zoom_pct}%")).clicked() {
+                                    app.transform.zoom = 1.0;
+                                }
+                                if icon_button(ui, Icon::ZoomIn, false, "Zoom In").clicked() {
+                                    app.transform.zoom = (app.transform.zoom * 1.25).min(8.0);
+                                }
+                                if icon_button(ui, Icon::ZoomFitWidth, false, "Zoom to Page Width")
+                                    .clicked()
+                                {
+                                    app.zoom_fit_width(ctx.screen_rect().width());
+                                    ui.memory_mut(|m| m.close_popup());
+                                }
+                            });
+                            ui.separator();
+                            ui.checkbox(&mut app.input.touch_drawing, "Draw with Touch");
+                            ui.checkbox(&mut app.input.block_pinch_zoom, "Block Pinch Zoom");
+                            ui.checkbox(&mut app.show_origin_indicator, "Show Origin Indicator");
+                            ui.separator();
+                            if ui
+                                .add(egui::Button::image_and_text(
+                                    egui::Image::new(Icon::ReturnOrigin.source())
+                                        .fit_to_exact_size(egui::vec2(14.0, 14.0))
+                                        .tint(ui.visuals().text_color()),
+                                    "Return to Origin",
+                                ))
+                                .clicked()
+                            {
+                                app.return_to_origin();
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                            if ui
+                                .add(egui::Button::image_and_text(
+                                    egui::Image::new(Icon::Trash.source())
+                                        .fit_to_exact_size(egui::vec2(14.0, 14.0))
+                                        .tint(ui.visuals().text_color()),
+                                    "Clear Document",
+                                ))
+                                .clicked()
+                            {
+                                app.clear_document();
+                                ui.memory_mut(|m| m.close_popup());
+                            }
+                        },
+                    );
+
+                    // Save button
+                    if icon_button(ui, Icon::Save, false, "Save Document").clicked() {
+                        app.request_file_action(FileDialogRequest::SaveDocument);
+                    }
                 });
             });
 
@@ -126,6 +241,8 @@ pub fn draw_tabs_bar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
         )
         .show(ctx, |ui| {
             let count = app.tab_count();
+            let mut switch_target: Option<usize> = None;
+            let mut close_target: Option<usize> = None;
             ui.columns(count.max(1), |cols| {
                 for (idx, col) in cols.iter_mut().enumerate().take(count) {
                     let is_active = idx == app.active_tab_index();
@@ -140,15 +257,48 @@ pub fn draw_tabs_bar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                         } else {
                             egui::Color32::TRANSPARENT
                         };
-                        let btn = egui::Button::new(egui::RichText::new(label).size(12.0))
-                            .fill(fill)
-                            .corner_radius(egui::CornerRadius::same(6));
-                        if ui.add(btn).clicked() && !is_active {
-                            app.switch_tab(idx);
-                        }
+                        ui.horizontal(|ui| {
+                            let btn_w = if count > 1 {
+                                (ui.available_width() - 26.0).max(40.0)
+                            } else {
+                                ui.available_width()
+                            };
+                            let btn = egui::Button::new(egui::RichText::new(&label).size(12.0))
+                                .fill(fill)
+                                .min_size(egui::vec2(btn_w, 22.0))
+                                .corner_radius(egui::CornerRadius::same(6));
+                            if ui.add(btn).clicked() && !is_active {
+                                switch_target = Some(idx);
+                            }
+                            if count > 1 {
+                                let close_img = egui::Image::new(Icon::WindowClose.source())
+                                    .fit_to_exact_size(egui::vec2(12.0, 12.0))
+                                    .tint(ui.visuals().text_color());
+                                let close_resp = ui.add(
+                                    egui::Button::image(close_img)
+                                        .frame(false)
+                                        .min_size(egui::vec2(20.0, 20.0)),
+                                );
+                                close_resp.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::WidgetType::Button,
+                                        true,
+                                        format!("Close Tab {label}"),
+                                    )
+                                });
+                                if close_resp.on_hover_text("Close Tab").clicked() {
+                                    close_target = Some(idx);
+                                }
+                            }
+                        });
                     });
                 }
             });
+            if let Some(idx) = close_target {
+                app.close_tab(idx);
+            } else if let Some(idx) = switch_target {
+                app.switch_tab(idx);
+            }
         });
     resp.response.rect.bottom()
 }
@@ -175,73 +325,105 @@ pub fn draw_left_sidebar(app: &mut RnoteApp, ctx: &egui::Context) {
                 )),
         )
         .show(ctx, |ui| {
-            ui.heading("Settings");
-            ui.add_space(8.0);
-
-            sidebar_card(ui, app.dark_mode, "Page Format", |ui| {
-                ui.horizontal(|ui| {
-                    let is_a4 = matches!(
-                        app.document.paper.layout,
-                        DocumentLayout::ContinuousVerticalPages { .. }
-                    );
-                    if ui.selectable_label(is_a4, "A4 Pages").clicked() {
-                        app.document.paper.layout = DocumentLayout::a4_vertical();
-                    }
-                    if ui.selectable_label(!is_a4, "Infinite").clicked() {
-                        app.document.paper.layout = DocumentLayout::Infinite;
-                    }
-                });
-            });
-
-            ui.add_space(8.0);
-
-            sidebar_card(ui, app.dark_mode, "Document", |ui| {
-                ui.label("Pattern");
-                ui.horizontal_wrapped(|ui| {
-                    for (style, name) in [
-                        (GridStyle::Square, "Grid"),
-                        (GridStyle::Dots, "Dots"),
-                        (GridStyle::Lined, "Lines"),
-                        (GridStyle::IsometricGrid, "IsoGrid"),
-                        (GridStyle::IsometricDots, "IsoDots"),
-                        (GridStyle::None, "None"),
-                    ] {
-                        ui.selectable_value(&mut app.document.paper.grid_style, style, name);
-                    }
-                });
-                ui.add_space(6.0);
-                if ui
-                    .button(if app.dark_mode {
-                        "Switch to Light Paper"
-                    } else {
-                        "Switch to Dark Paper"
-                    })
-                    .clicked()
-                {
-                    app.toggle_dark_mode();
-                }
-            });
-
-            if !app.pdf_doc.pages.is_empty() {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.set_max_width(224.0);
+                ui.heading("Settings");
                 ui.add_space(8.0);
-                sidebar_card(ui, app.dark_mode, "PDF Textbook", |ui| {
-                    let center_world = app.transform.screen_to_world(ctx.screen_rect().center());
-                    let current = app.pdf_doc.page_at_y(center_world.y).unwrap_or(0);
+
+                sidebar_card(ui, app.dark_mode, "Page Format", |ui| {
                     ui.horizontal(|ui| {
-                        if ui.button("<").clicked() && current > 0 {
-                            app.jump_to_pdf_page(current - 1, ctx.screen_rect().size());
+                        let is_a4 = matches!(
+                            app.document.paper.layout,
+                            DocumentLayout::ContinuousVerticalPages { .. }
+                        );
+                        if ui.selectable_label(is_a4, "A4 Pages").clicked() {
+                            app.document.paper.layout = DocumentLayout::a4_vertical();
                         }
-                        ui.label(format!(
-                            "Page {} / {}",
-                            current + 1,
-                            app.pdf_doc.pages.len()
-                        ));
-                        if ui.button(">").clicked() && current + 1 < app.pdf_doc.pages.len() {
-                            app.jump_to_pdf_page(current + 1, ctx.screen_rect().size());
+                        if ui.selectable_label(!is_a4, "Infinite").clicked() {
+                            app.document.paper.layout = DocumentLayout::Infinite;
                         }
                     });
                 });
-            }
+
+                ui.add_space(8.0);
+
+                sidebar_card(ui, app.dark_mode, "Document", |ui| {
+                    ui.label("Pattern");
+                    ui.horizontal_wrapped(|ui| {
+                        for (style, name) in [
+                            (GridStyle::Square, "Grid"),
+                            (GridStyle::Dots, "Dots"),
+                            (GridStyle::Lined, "Lines"),
+                            (GridStyle::IsometricGrid, "IsoGrid"),
+                            (GridStyle::IsometricDots, "IsoDots"),
+                            (GridStyle::None, "None"),
+                        ] {
+                            ui.selectable_value(&mut app.document.paper.grid_style, style, name);
+                        }
+                    });
+                    ui.add_space(6.0);
+                    ui.label(format!(
+                        "Grid Spacing: {:.0} px",
+                        app.document.paper.grid_spacing
+                    ));
+                    ui.spacing_mut().slider_width = 196.0;
+                    ui.add(
+                        egui::Slider::new(&mut app.document.paper.grid_spacing, 16.0..=64.0)
+                            .show_value(false),
+                    );
+                    ui.checkbox(&mut app.show_origin_indicator, "Show Origin ×");
+                    ui.add_space(4.0);
+                    if ui
+                        .button(if app.dark_mode {
+                            "Switch to Light Paper"
+                        } else {
+                            "Switch to Dark Paper"
+                        })
+                        .clicked()
+                    {
+                        app.toggle_dark_mode();
+                    }
+                });
+
+                ui.add_space(8.0);
+
+                sidebar_card(ui, app.dark_mode, "Workspace & Input", |ui| {
+                    ui.checkbox(&mut app.right_handed_palette_on_right, "Right-handed Tools");
+                    ui.checkbox(&mut app.input.touch_drawing, "Draw with Touch");
+                    ui.checkbox(&mut app.input.block_pinch_zoom, "Block Pinch Zoom");
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if ui.button("Origin (0,0)").clicked() {
+                            app.return_to_origin();
+                        }
+                        if ui.button("Clear Doc").clicked() {
+                            app.clear_document();
+                        }
+                    });
+                });
+
+                if !app.pdf_doc.pages.is_empty() {
+                    ui.add_space(8.0);
+                    sidebar_card(ui, app.dark_mode, "PDF Textbook", |ui| {
+                        let center_world =
+                            app.transform.screen_to_world(ctx.screen_rect().center());
+                        let current = app.pdf_doc.page_at_y(center_world.y).unwrap_or(0);
+                        ui.horizontal(|ui| {
+                            if ui.button("<").clicked() && current > 0 {
+                                app.jump_to_pdf_page(current - 1, ctx.screen_rect().size());
+                            }
+                            ui.label(format!(
+                                "Page {} / {}",
+                                current + 1,
+                                app.pdf_doc.pages.len()
+                            ));
+                            if ui.button(">").clicked() && current + 1 < app.pdf_doc.pages.len() {
+                                app.jump_to_pdf_page(current + 1, ctx.screen_rect().size());
+                            }
+                        });
+                    });
+                }
+            });
         });
 }
 
@@ -261,7 +443,10 @@ fn sidebar_card(
         })
         .corner_radius(egui::CornerRadius::same(10))
         .inner_margin(egui::Margin::same(10))
-        .show(ui, add_contents);
+        .show(ui, |ui| {
+            ui.set_width(204.0);
+            add_contents(ui);
+        });
 }
 
 /// Renders Rnote's Top-Center Floating Color Picker Pill (`RnColorPicker`).
@@ -291,27 +476,84 @@ pub fn draw_color_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_re
                     let nib = egui::Image::new(Icon::StrokeColor.source())
                         .fit_to_exact_size(egui::vec2(15.0, 15.0))
                         .tint(icon_tint);
-                    let _ = ui.add(
-                        egui::Button::image(nib)
-                            .fill(active_c32)
-                            .min_size(egui::vec2(26.0, 26.0))
-                            .corner_radius(egui::CornerRadius::same(13)),
-                    );
+                    let stroke_btn = ui
+                        .add(
+                            egui::Button::image(nib)
+                                .fill(active_c32)
+                                .selected(!app.editing_fill_color)
+                                .min_size(egui::vec2(26.0, 26.0))
+                                .corner_radius(egui::CornerRadius::same(13)),
+                        )
+                        .on_hover_text("Select Stroke Color Target");
+                    stroke_btn.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            true,
+                            "Stroke Color Target",
+                        )
+                    });
+                    if stroke_btn.clicked() {
+                        app.editing_fill_color = false;
+                    }
 
+                    let fill_bg = app
+                        .active_fill_color
+                        .map_or(egui::Color32::TRANSPARENT, to_egui_color);
+                    let fill_tint = match app.active_fill_color {
+                        Some(c) => {
+                            let c32 = to_egui_color(c);
+                            let fl = f32::from(c32.r()) * 0.299
+                                + f32::from(c32.g()) * 0.587
+                                + f32::from(c32.b()) * 0.114;
+                            if fl > 140.0 {
+                                egui::Color32::BLACK
+                            } else {
+                                egui::Color32::WHITE
+                            }
+                        }
+                        None => ui.visuals().text_color(),
+                    };
                     let fill_icon = egui::Image::new(Icon::FillColor.source())
                         .fit_to_exact_size(egui::vec2(15.0, 15.0))
-                        .tint(ui.visuals().text_color());
-                    let _ = ui.add(
-                        egui::Button::image(fill_icon)
-                            .min_size(egui::vec2(26.0, 26.0))
-                            .corner_radius(egui::CornerRadius::same(13)),
-                    );
+                        .tint(fill_tint);
+                    let fill_btn = ui
+                        .add(
+                            egui::Button::image(fill_icon)
+                                .fill(fill_bg)
+                                .selected(app.editing_fill_color)
+                                .min_size(egui::vec2(26.0, 26.0))
+                                .corner_radius(egui::CornerRadius::same(13)),
+                        )
+                        .on_hover_text("Toggle / Select Shape Fill Color");
+                    fill_btn.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            true,
+                            "Fill Color Target",
+                        )
+                    });
+                    if fill_btn.clicked() {
+                        app.editing_fill_color = !app.editing_fill_color;
+                        if app.editing_fill_color && app.active_fill_color.is_none() {
+                            app.active_fill_color = Some(Color::new(
+                                app.active_color.r,
+                                app.active_color.g,
+                                app.active_color.b,
+                                0.25,
+                            ));
+                        }
+                    }
 
                     ui.separator();
 
+                    let current_target = if app.editing_fill_color {
+                        app.active_fill_color
+                    } else {
+                        Some(app.active_color)
+                    };
                     for swatch in RNOTE_SWATCHES {
                         let c32 = to_egui_color(swatch);
-                        let is_selected = app.active_color == swatch;
+                        let is_selected = current_target == Some(swatch);
                         let (rect, resp) =
                             ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
                         ui.painter()
@@ -328,7 +570,9 @@ pub fn draw_color_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_re
                             egui::StrokeKind::Inside,
                         );
                         if resp.clicked() {
-                            if !app.selected_strokes.is_empty() {
+                            if app.editing_fill_color {
+                                app.active_fill_color = Some(swatch);
+                            } else if !app.selected_strokes.is_empty() {
                                 app.document.recolor_strokes(&app.selected_strokes, swatch);
                             } else {
                                 app.active_color = swatch;
@@ -339,14 +583,68 @@ pub fn draw_color_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_re
                     let wheel = egui::Image::new(Icon::ColorWheel.source())
                         .fit_to_exact_size(egui::vec2(16.0, 16.0))
                         .tint(ui.visuals().text_color());
-                    let _ = ui.add(
-                        egui::Button::image(wheel)
-                            .min_size(egui::vec2(24.0, 24.0))
-                            .corner_radius(egui::CornerRadius::same(6)),
-                    );
+                    let wheel_resp = ui
+                        .add(
+                            egui::Button::image(wheel)
+                                .selected(app.color_wheel_open)
+                                .min_size(egui::vec2(24.0, 24.0))
+                                .corner_radius(egui::CornerRadius::same(6)),
+                        )
+                        .on_hover_text("Custom RGBA Color Picker");
+                    wheel_resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            true,
+                            "Custom Color Picker",
+                        )
+                    });
+                    if wheel_resp.clicked() {
+                        app.color_wheel_open = !app.color_wheel_open;
+                    }
                 });
             });
         });
+
+    if app.color_wheel_open {
+        let popup_pos = egui::pos2(canvas_rect.center().x, canvas_rect.min.y + 60.0);
+        egui::Area::new(egui::Id::new("rnote_custom_color_popover"))
+            .pivot(egui::Align2::CENTER_TOP)
+            .fixed_pos(popup_pos)
+            .show(ctx, |ui| {
+                floating_pill_frame(ui.style(), app.dark_mode).show(ui, |ui| {
+                    ui.vertical(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.selectable_value(&mut app.editing_fill_color, false, "Stroke");
+                            ui.selectable_value(&mut app.editing_fill_color, true, "Fill");
+                            if ui.small_button("No Fill").clicked() {
+                                app.active_fill_color = None;
+                            }
+                            if ui.small_button("Done").clicked() {
+                                app.color_wheel_open = false;
+                            }
+                        });
+                        ui.add_space(4.0);
+                        let mut c32 = to_egui_color(if app.editing_fill_color {
+                            app.active_fill_color.unwrap_or(Color::HIGHLIGHTER_YELLOW)
+                        } else {
+                            app.active_color
+                        });
+                        if egui::color_picker::color_picker_color32(
+                            ui,
+                            &mut c32,
+                            egui::color_picker::Alpha::OnlyBlend,
+                        ) {
+                            let converted = from_egui_color(c32);
+                            if app.editing_fill_color {
+                                app.active_fill_color = Some(converted);
+                            } else {
+                                app.active_color = converted;
+                            }
+                        }
+                    });
+                });
+            });
+    }
 }
 
 /// Renders Rnote's Vertical Left/Right Tool-Options Pill (`RnPensSideBar`).
@@ -378,7 +676,10 @@ pub fn draw_pen_options_sidebar(app: &mut RnoteApp, ctx: &egui::Context, canvas_
                             if icon_button(
                                 ui,
                                 Icon::BrushSolid,
-                                app.active_preset != BrushPreset::Highlighter,
+                                matches!(
+                                    app.active_preset,
+                                    BrushPreset::FountainPen | BrushPreset::Fineliner
+                                ),
                                 "Fountain / Solid Pen",
                             )
                             .clicked()
@@ -401,6 +702,20 @@ pub fn draw_pen_options_sidebar(app: &mut RnoteApp, ctx: &egui::Context, canvas_
                                 app.active_color = Color::HIGHLIGHTER_YELLOW;
                                 app.active_width = 16.0;
                             }
+                            if icon_button(
+                                ui,
+                                Icon::BrushTextured,
+                                app.active_preset == BrushPreset::Textured,
+                                "Textured Brush",
+                            )
+                            .clicked()
+                            {
+                                app.active_preset = BrushPreset::Textured;
+                                if app.active_color == Color::HIGHLIGHTER_YELLOW {
+                                    app.active_color = Color::BLACK;
+                                }
+                                app.active_width = 5.0;
+                            }
                             ui.separator();
                             draw_width_stepper_and_dots(app, ui);
                         }
@@ -417,6 +732,29 @@ pub fn draw_pen_options_sidebar(app: &mut RnoteApp, ctx: &egui::Context, canvas_
                             }
                             ui.separator();
                             draw_width_stepper_and_dots(app, ui);
+                        }
+                        ActiveTool::Typewriter => {
+                            if icon_button(ui, Icon::Plus, false, "Increase Font Size").clicked() {
+                                app.typewriter_font_size =
+                                    (app.typewriter_font_size + 2.0).min(96.0);
+                            }
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(28.0, 18.0),
+                                egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                                |ui| {
+                                    ui.label(
+                                        egui::RichText::new(format!(
+                                            "{:.0}",
+                                            app.typewriter_font_size
+                                        ))
+                                        .size(11.0),
+                                    );
+                                },
+                            );
+                            if icon_button(ui, Icon::Minus, false, "Decrease Font Size").clicked() {
+                                app.typewriter_font_size =
+                                    (app.typewriter_font_size - 2.0).max(10.0);
+                            }
                         }
                         ActiveTool::Eraser => {
                             if icon_button(
@@ -439,6 +777,8 @@ pub fn draw_pen_options_sidebar(app: &mut RnoteApp, ctx: &egui::Context, canvas_
                             {
                                 app.eraser_split_mode = false;
                             }
+                            ui.separator();
+                            draw_eraser_size_stepper_and_dots(app, ui);
                         }
                         ActiveTool::Lasso => {
                             let _ = icon_button(ui, Icon::SelectorPolygon, true, "Lasso Polygon");
@@ -467,10 +807,59 @@ pub fn draw_pen_options_sidebar(app: &mut RnoteApp, ctx: &egui::Context, canvas_
                                 }
                             }
                         }
+                        ActiveTool::Tools(mode) => {
+                            for (tool_mode, icon, tip) in [
+                                (
+                                    ToolMode::VerticalSpace,
+                                    Icon::ToolsVerticalSpace,
+                                    "Vertical Space Tool",
+                                ),
+                                (ToolMode::Zoom, Icon::ToolsZoom, "Zoom Box Tool"),
+                                (ToolMode::Laser, Icon::ToolsLaser, "Laser Pointer"),
+                            ] {
+                                if icon_button(ui, icon, mode == tool_mode, tip).clicked() {
+                                    app.input.active_tool = ActiveTool::Tools(tool_mode);
+                                }
+                            }
+                        }
                     }
                 });
             });
         });
+}
+
+fn draw_eraser_size_stepper_and_dots(app: &mut RnoteApp, ui: &mut egui::Ui) {
+    if icon_button(ui, Icon::Plus, false, "Increase Eraser Size").clicked() {
+        app.eraser_width = (app.eraser_width + 4.0).min(64.0);
+    }
+    ui.allocate_ui_with_layout(
+        egui::vec2(28.0, 18.0),
+        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+        |ui| {
+            ui.label(egui::RichText::new(format!("{:.0}", app.eraser_width)).size(11.0));
+        },
+    );
+    if icon_button(ui, Icon::Minus, false, "Decrease Eraser Size").clicked() {
+        app.eraser_width = (app.eraser_width - 4.0).max(4.0);
+    }
+    ui.separator();
+
+    for (preset_w, dot_r) in [(8.0_f32, 3.0_f32), (14.0, 4.8), (28.0, 7.0)] {
+        let is_selected = (app.eraser_width - preset_w).abs() < 2.5;
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(28.0, 26.0), egui::Sense::click());
+        if is_selected {
+            ui.painter().rect_filled(
+                rect,
+                egui::CornerRadius::same(7),
+                ui.visuals().selection.bg_fill,
+            );
+        }
+        ui.painter()
+            .circle_filled(rect.center(), dot_r, ui.visuals().text_color());
+        if resp.clicked() {
+            app.eraser_width = preset_w;
+        }
+    }
 }
 
 fn draw_width_stepper_and_dots(app: &mut RnoteApp, ui: &mut egui::Ui) {
@@ -544,6 +933,16 @@ pub fn draw_pen_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_rect
                     }
                     if icon_button(
                         ui,
+                        Icon::PenTypewriter,
+                        app.input.active_tool == ActiveTool::Typewriter,
+                        "Typewriter",
+                    )
+                    .clicked()
+                    {
+                        app.input.active_tool = ActiveTool::Typewriter;
+                    }
+                    if icon_button(
+                        ui,
                         Icon::PenEraser,
                         app.input.active_tool == ActiveTool::Eraser,
                         "Eraser",
@@ -561,6 +960,17 @@ pub fn draw_pen_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_rect
                     .clicked()
                     {
                         app.input.active_tool = ActiveTool::Lasso;
+                    }
+                    if icon_button(
+                        ui,
+                        Icon::PenTools,
+                        matches!(app.input.active_tool, ActiveTool::Tools(_)),
+                        "Tools",
+                    )
+                    .clicked()
+                        && !matches!(app.input.active_tool, ActiveTool::Tools(_))
+                    {
+                        app.input.active_tool = ActiveTool::Tools(ToolMode::VerticalSpace);
                     }
 
                     ui.separator();

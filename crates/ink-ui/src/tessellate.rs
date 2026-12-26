@@ -17,6 +17,8 @@ use std::collections::HashMap;
 struct CachedWorldMesh {
     point_count: usize,
     color: Color,
+    fill_color: Option<Color>,
+    preset: BrushPreset,
     base_width: f32,
     bounds: kurbo::Rect,
     world_mesh: egui::Mesh,
@@ -40,6 +42,8 @@ impl StrokeMeshCache {
             Some(c) => {
                 c.point_count != stroke.points.len()
                     || c.color != stroke.color
+                    || c.fill_color != stroke.fill_color
+                    || c.preset != stroke.preset
                     || (c.base_width - stroke.base_width).abs() > f32::EPSILON
                     || c.bounds != stroke.bounds()
             }
@@ -53,6 +57,8 @@ impl StrokeMeshCache {
                 CachedWorldMesh {
                     point_count: stroke.points.len(),
                     color: stroke.color,
+                    fill_color: stroke.fill_color,
+                    preset: stroke.preset,
                     base_width: stroke.base_width,
                     bounds: stroke.bounds(),
                     world_mesh,
@@ -110,10 +116,14 @@ pub fn tessellate_stroke(stroke: &Stroke, transform: &CanvasTransform) -> egui::
 /// Tessellates a [`Stroke`] in world coordinates.
 #[must_use]
 pub fn tessellate_stroke_world(stroke: &Stroke) -> egui::Mesh {
+    if stroke.text.is_some() {
+        return egui::Mesh::default();
+    }
     let color = to_egui_color(stroke.color);
 
     if let Some(shape) = &stroke.shape {
-        return tessellate_shape_world(*shape, stroke.base_width, color);
+        let fill = stroke.fill_color.map(to_egui_color);
+        return tessellate_shape_world(*shape, stroke.base_width, color, fill);
     }
 
     if stroke.points.is_empty() {
@@ -128,7 +138,10 @@ pub fn tessellate_stroke_world(stroke: &Stroke) -> egui::Mesh {
     }
 
     if stroke.preset == BrushPreset::FountainPen {
-        return tessellate_variable_width_fountain(&pts, stroke.base_width, color);
+        return tessellate_variable_width_fountain(&pts, stroke.base_width, color, false);
+    }
+    if stroke.preset == BrushPreset::Textured {
+        return tessellate_variable_width_fountain(&pts, stroke.base_width, color, true);
     }
 
     let mut builder = Path::builder();
@@ -142,24 +155,49 @@ pub fn tessellate_stroke_world(stroke: &Stroke) -> egui::Mesh {
     stroke_lyon_path(&path, stroke.base_width.max(0.5), color)
 }
 
-fn tessellate_shape_world(shape: ShapeKind, width: f32, color: egui::Color32) -> egui::Mesh {
+fn tessellate_shape_world(
+    shape: ShapeKind,
+    width: f32,
+    color: egui::Color32,
+    fill_color: Option<egui::Color32>,
+) -> egui::Mesh {
     let pts = shape.to_sample_points();
     if pts.len() < 2 {
         return egui::Mesh::default();
     }
+
+    let mut combined = egui::Mesh::default();
+    if let Some(fill) = fill_color
+        && matches!(
+            shape,
+            ShapeKind::Rectangle { .. } | ShapeKind::Ellipse { .. }
+        )
+        && pts.len() >= 3
+    {
+        let mut fill_builder = Path::builder();
+        fill_builder.begin(point(pts[0].x as f32, pts[0].y as f32));
+        for pt in pts.iter().skip(1) {
+            fill_builder.line_to(point(pt.x as f32, pt.y as f32));
+        }
+        fill_builder.close();
+        combined.append(fill_lyon_path(&fill_builder.build(), fill));
+    }
+
     let mut builder = Path::builder();
     builder.begin(point(pts[0].x as f32, pts[0].y as f32));
     for pt in pts.iter().skip(1) {
         builder.line_to(point(pt.x as f32, pt.y as f32));
     }
     builder.end(false);
-    stroke_lyon_path(&builder.build(), width.max(0.5), color)
+    combined.append(stroke_lyon_path(&builder.build(), width.max(0.5), color));
+    combined
 }
 
 fn tessellate_variable_width_fountain(
     pts: &[StrokePoint],
     base_width: f32,
     color: egui::Color32,
+    textured: bool,
 ) -> egui::Mesh {
     let mut left_side: Vec<Point> = Vec::with_capacity(pts.len());
     let mut right_side: Vec<Point> = Vec::with_capacity(pts.len());
@@ -179,7 +217,11 @@ fn tessellate_variable_width_fountain(
             Vec2::new(1.0, 0.0)
         };
         let normal = Vec2::new(-tangent.y, tangent.x);
-        let half_w = f64::from(base_width) * (0.28 + 0.92 * f64::from(pt.pressure)) * 0.5;
+        let mut half_w = f64::from(base_width) * (0.28 + 0.92 * f64::from(pt.pressure)) * 0.5;
+        if textured {
+            let grain = 0.72 + 0.36 * (idx as f64 * 1.9).sin().abs();
+            half_w *= grain;
+        }
         left_side.push(pt.pos + normal * half_w);
         right_side.push(pt.pos - normal * half_w);
     }
@@ -362,5 +404,49 @@ mod tests {
         let m2 = cache.get_or_build(key, stroke, &zoomed);
         assert_eq!(m1.vertices.len(), m2.vertices.len());
         assert!((m2.vertices[0].pos.x - (m1.vertices[0].pos.x * 2.0 + 100.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn filled_shapes_and_textured_brush_produce_valid_meshes() {
+        let filled_rect = Stroke::new_filled_shape(
+            ShapeKind::Rectangle {
+                p0: Point::new(10.0, 10.0),
+                p1: Point::new(90.0, 60.0),
+            },
+            Color::BLUE,
+            Some(Color::HIGHLIGHTER_YELLOW),
+            2.5,
+        );
+        assert_valid_mesh(&tessellate_stroke(
+            &filled_rect,
+            &CanvasTransform::default(),
+        ));
+
+        let filled_ellipse = Stroke::new_filled_shape(
+            ShapeKind::Ellipse {
+                p0: Point::new(10.0, 10.0),
+                p1: Point::new(80.0, 70.0),
+            },
+            Color::RED,
+            Some(Color::new(0.9, 0.2, 0.2, 0.2)),
+            2.0,
+        );
+        assert_valid_mesh(&tessellate_stroke(
+            &filled_ellipse,
+            &CanvasTransform::default(),
+        ));
+
+        let textured = Stroke::new(
+            vec![
+                StrokePoint::new(0.0, 0.0, 0.3, 0.0),
+                StrokePoint::new(15.0, 12.0, 0.7, 0.01),
+                StrokePoint::new(35.0, 5.0, 0.6, 0.02),
+                StrokePoint::new(60.0, 20.0, 0.8, 0.03),
+            ],
+            Color::BLACK,
+            6.0,
+            BrushPreset::Textured,
+        );
+        assert_valid_mesh(&tessellate_stroke(&textured, &CanvasTransform::default()));
     }
 }
