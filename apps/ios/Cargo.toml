@@ -16,3 +16,4 @@ workspace = true
 eframe = { workspace = true }
 ink-core = { workspace = true }
 ink-ui = { workspace = true }
+kurbo = { workspace = true }

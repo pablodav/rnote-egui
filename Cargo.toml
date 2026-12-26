@@ -37,8 +37,8 @@ egui = "0.31"
 # egui_extras = { version = "0.31", features = ["svg", "image"] }
 egui_kittest = { version = "0.31", features = ["wgpu", "snapshot"] }
 flate2 = "1.1"
-# Planned for Milestone 4 (Desktop PDF & image support):
-# hayro = "0.8"
+hayro = "0.8"
+# Planned for image strokes:
 # image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 ijson = "0.1"
 kurbo = { version = "0.11", features = ["serde"] }

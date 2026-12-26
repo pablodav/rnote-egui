@@ -1,8 +1,8 @@
-//! Infinite canvas camera transform and adaptive background grid rendering.
+//! Infinite canvas camera transform, page layouts, and adaptive background grids.
 
 use crate::theme::to_egui_color;
 use eframe::egui;
-use ink_core::{GridStyle, PaperConfig};
+use ink_core::{DocumentLayout, GridStyle, PaperConfig};
 use kurbo::{Point, Rect};
 
 /// Camera transform mapping between infinite world coordinates and screen pixels.
@@ -46,6 +46,14 @@ impl CanvasTransform {
         )
     }
 
+    /// Converts a world-space rectangle to screen coordinates.
+    #[must_use]
+    pub fn world_rect_to_screen(&self, rect: Rect) -> egui::Rect {
+        let min = self.world_to_screen(Point::new(rect.x0, rect.y0));
+        let max = self.world_to_screen(Point::new(rect.x1, rect.y1));
+        egui::Rect::from_min_max(min, max)
+    }
+
     /// Pans the camera by a screen-space delta.
     pub fn pan_screen(&mut self, delta: egui::Vec2) {
         self.offset += delta;
@@ -65,6 +73,54 @@ impl CanvasTransform {
         let min = self.screen_to_world(screen_rect.min);
         let max = self.screen_to_world(screen_rect.max);
         Rect::new(min.x, min.y, max.x, max.y)
+    }
+}
+
+/// Draws vertical study pages (with subtle borders and drop shadows) when in paged layout mode.
+pub fn draw_document_pages(
+    painter: &egui::Painter,
+    screen_rect: egui::Rect,
+    transform: &CanvasTransform,
+    paper: &PaperConfig,
+    dark_mode: bool,
+) {
+    let DocumentLayout::ContinuousVerticalPages {
+        page_width,
+        page_height,
+        page_gap,
+    } = paper.layout
+    else {
+        return;
+    };
+
+    let visible = transform.visible_world_rect(screen_rect);
+    let stride = (page_height + page_gap).max(32.0);
+    let first_idx = ((visible.y0 / stride).floor() as isize).max(0) as usize;
+    let last_idx = ((visible.y1 / stride).ceil() as isize).max(0) as usize;
+
+    let page_fill = to_egui_color(paper.background);
+    let border_color = if dark_mode {
+        egui::Color32::from_gray(75)
+    } else {
+        egui::Color32::from_gray(195)
+    };
+    let shadow_color = egui::Color32::from_black_alpha(if dark_mode { 90 } else { 32 });
+
+    for idx in first_idx..=last_idx {
+        let y0 = (idx as f64) * stride;
+        let world_rect = Rect::new(-page_width * 0.5, y0, page_width * 0.5, y0 + page_height);
+        let sr = transform.world_rect_to_screen(world_rect);
+        if !sr.intersects(screen_rect) {
+            continue;
+        }
+        painter.rect_filled(sr.translate(egui::vec2(4.0, 5.0)), 4.0, shadow_color);
+        painter.rect_filled(sr, 2.0, page_fill);
+        painter.rect_stroke(
+            sr,
+            2.0,
+            egui::Stroke::new(1.0_f32, border_color),
+            egui::StrokeKind::Outside,
+        );
     }
 }
 
@@ -146,6 +202,53 @@ pub fn draw_grid(
                     y += spacing;
                 }
                 x += spacing;
+            }
+        }
+        GridStyle::IsometricGrid => {
+            let row_h = spacing * 3.0_f64.sqrt() * 0.5;
+            let start_row = (world.y0 / row_h).floor() * row_h;
+            let mut y = start_row;
+            while y <= world.y1 {
+                let sy = transform.world_to_screen(Point::new(0.0, y)).y;
+                painter.line_segment(
+                    [
+                        egui::pos2(screen_rect.min.x, sy),
+                        egui::pos2(screen_rect.max.x, sy),
+                    ],
+                    stroke,
+                );
+                y += row_h;
+            }
+            let dx = (world.y1 - world.y0) / 3.0_f64.sqrt();
+            let mut x = ((world.x0 - dx) / spacing).floor() * spacing;
+            while x <= world.x1 + dx {
+                let p0 = transform.world_to_screen(Point::new(x, world.y0));
+                let p1 = transform.world_to_screen(Point::new(x + dx, world.y1));
+                painter.line_segment([p0, p1], stroke);
+                let p2 = transform.world_to_screen(Point::new(x, world.y0));
+                let p3 = transform.world_to_screen(Point::new(x - dx, world.y1));
+                painter.line_segment([p2, p3], stroke);
+                x += spacing;
+            }
+        }
+        GridStyle::IsometricDots => {
+            let row_h = spacing * 3.0_f64.sqrt() * 0.5;
+            let radius = (1.3 * transform.zoom).clamp(0.75, 2.5);
+            let first_row = (world.y0 / row_h).floor() as i64;
+            let last_row = (world.y1 / row_h).ceil() as i64;
+            for row in first_row..=last_row {
+                let y = (row as f64) * row_h;
+                let offset_x = if row.rem_euclid(2) == 1 {
+                    spacing * 0.5
+                } else {
+                    0.0
+                };
+                let mut x = start_x - spacing + offset_x;
+                while x <= world.x1 + spacing {
+                    let pos = transform.world_to_screen(Point::new(x, y));
+                    painter.circle_filled(pos, radius, color);
+                    x += spacing;
+                }
             }
         }
     }

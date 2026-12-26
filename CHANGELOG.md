@@ -7,21 +7,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
-- GNU GPL v3.0 `LICENSE` matching upstream `flxzt/rnote` (`GPL-3.0-or-later`).
-- `CREDITS.md` acknowledging upstream Rnote authors and transparently documenting the AI-assisted ("vibe-coded") nature and iPadOS motivation of this project.
-- Headless `wgpu` visual screenshot regression tests (`crates/ink-ui/tests/screenshots.rs`) via `egui_kittest` generating golden images in `docs/screenshots/`.
-- Public showcase and test status article in `docs/showcase.md` and updated `README.md` with live test screenshots.
-- Persistent `qa-reviewer` workspace skill (`.agents/skills/qa-reviewer/SKILL.md`) and mandatory QA/changelog/screenshot rules in `AGENTS.md` and `.antigravity/rules.md`.
+- **Milestone 2 (Ink, Eraser, Lasso & Shaper):**
+  - Pressure-tapered variable-width fountain pen ribbon tessellation (`lyon::FillTessellator`) with 3-tap stroke smoothing (`Stroke::smoothed_points`).
+  - World-space `StrokeMeshCache` avoiding `lyon` re-tessellation on pan/zoom frames.
+  - Interactive `Eraser` (with stroke-splitting `erase_at(..., split_mode = true)`), `Lasso` polygon selection + drag-to-move + swatch recoloring, and parametric `ShapeKind` (`Line`, `Rectangle`, `Ellipse`, `Arrow`).
+- **Milestone 3 (`.rnote` Interop, Layouts & Isometric Grids):**
+  - Real `.rnote` v0.15 notebook importer (`import_rnote_bytes`) tested against `tests/fixtures/v0-15-0-test.rnote` (400+ strokes).
+  - `DocumentLayout::ContinuousVerticalPages` (A4 pages with borders & shadows) and `GridStyle::IsometricGrid` / `IsometricDots`.
+  - Expanded floating top toolbar (Pen, Marker, Eraser, Lasso, Rect, Arrow, color swatches, Undo/Redo) and bottom HUD (Zoom reset, Grid cycler, Layout toggle, Dark/Light paper toggle).
+- **Milestone 4 (Pure-Rust PDF Study Mode):**
+  - `PdfDocumentState` + `PdfTextureCache` (quantized zoom buckets + distance/LRU eviction) + floating `Page X/Y` navigation HUD in `ink-ui`.
+  - `HayroPdfProvider` in `apps/desktop` using pure-Rust `hayro` (`0.8`) with CLI file loading (`.pdf`, `.rnote`, `.inkbook`) and automated PDF render tests.
+- **Milestone 5 (iPadOS & Apple Pencil Bridge):**
+  - Thread-safe `StylusEventQueue` and C-ABI FFI (`rnote_egui_ios_init`, `rnote_egui_ios_push_stylus_sample`, `rnote_egui_ios_push_touch_pan_zoom`, `IosPdfProvider`) in `apps/ios` with unit tests.
+  - Minimal Xcode Swift/UIKit/Metal host wrapper in `apps/ios/xcode-host/` (`RnoteBridge.h`, `RnoteMetalViewController.swift`, `PdfKitBridge.swift`, `README.md`) for 240Hz coalesced Apple Pencil input and `PDFKit`.
+- GNU GPL v3.0 `LICENSE` matching upstream `flxzt/rnote` (`GPL-3.0-or-later`), `CREDITS.md`, `docs/showcase.md`, `docs/screenshots/*.png`, and `qa-reviewer` workspace skill.
 
 ### Fixed
-- `Document::visible_strokes` now preserves `(StrokeLayer, draw_order)` sorting via a `draw_rank` `SecondaryMap`, matching its documented contract.
-- Fixed `typos` check failure on `AGENTS.md` (plural acronym phrasing).
-- Expanded unit and headless `egui_kittest` coverage for `Document::remove_stroke` undo/redo, layer/draw-order sorting, `Stroke::translate`, `.rnote` header probing, unsupported storage versions, single-point dot/empty tessellation, and HUD Undo/Redo/grid-cycle/zoom-reset interactions.
+- Corrected `Document::visible_strokes` draw-order sorting using `SecondaryMap<StrokeKey, usize>` draw ranks.
+- Fixed `Document` undo/redo history key remapping so undoing/redoing across `RemoveStroke`, `AddStroke`, `TranslateStrokes`, `RecolorStrokes`, and `Batch` stays consistent when `SlotMap` reassigns keys.
+- Guarded `ShapeKind::Arrow::to_sample_points` against zero-length arrows (`start == end`) to prevent `NaN` bounds/vertices, and added overflow checking in `IosPdfProvider::render_page`.
+- Fixed `load_inkbook` to probe `semver::Version` before full document deserialization so unsupported major versions cleanly return `StorageError::UnsupportedVersion`.
+- Resolved `typos` acronym check in `AGENTS.md`.
 
 ## [0.1.0] - 2026-12-25
 
 ### Added
-- Initial multi-platform Cargo workspace (`crates/ink-core`, `crates/ink-ui`, `apps/desktop`, `apps/ios`).
-- Pure-Rust `ink-core` engine with `Stroke`, `rstar` `SpatialIndex`, `Document` undo/redo history, `PdfProvider` trait, and gzipped JSON `.inkbook`/`.rnote` storage probe.
-- Shared `ink-ui` canvas with `CanvasTransform`, adaptive LOD background grids (`Blank`, `Lined`, `Square`, `Dots`), `lyon` stroke tessellation, palm-rejection `InputState`, and Rnote-inspired floating pill HUDs.
-- Local automation (`justfile`, `clippy.toml`, `deny.toml`, `rustfmt.toml`, `typos.toml`, `build-aux/git-hooks/pre-commit`) and multi-OS GitHub Actions CI (`.github/workflows/ci.yml`).
+- Initial multi-platform Cargo workspace (`crates/ink-core`, `crates/ink-ui`, `apps/desktop`, `apps/ios`), pure-Rust `ink-core`, basic `ink-ui` canvas, local `justfile` automation, and multi-OS GitHub Actions CI.

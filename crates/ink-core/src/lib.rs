@@ -12,8 +12,10 @@ pub mod spatial;
 pub mod storage;
 pub mod stroke;
 
-pub use document::{Document, GridStyle, PaperConfig, UndoCommand};
-pub use pdf::{PdfBitmap, PdfError, PdfPageLayout, PdfProvider};
+pub use document::{Document, DocumentLayout, GridStyle, PaperConfig, UndoCommand};
+pub use pdf::{PdfBitmap, PdfDocumentState, PdfError, PdfPageLayout, PdfProvider};
 pub use spatial::SpatialIndex;
-pub use storage::{StorageError, load_inkbook, save_inkbook};
-pub use stroke::{BrushPreset, Color, Stroke, StrokeKey, StrokeLayer, StrokePoint};
+pub use storage::{
+    StorageError, import_rnote_bytes, load_inkbook, probe_rnote_bytes, save_inkbook,
+};
+pub use stroke::{BrushPreset, Color, ShapeKind, Stroke, StrokeKey, StrokeLayer, StrokePoint};

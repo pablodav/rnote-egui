@@ -1,6 +1,6 @@
-//! Stroke primitives, pressure points, colors, and bounding-box calculation.
+//! Stroke primitives, geometric shapes, pressure smoothing, hit-testing, and bounds.
 
-use kurbo::{Point, Rect};
+use kurbo::{Point, Rect, Vec2};
 use serde::{Deserialize, Serialize};
 use slotmap::new_key_type;
 
@@ -23,8 +23,14 @@ pub struct Color {
 }
 
 impl Color {
-    /// Solid black.
+    /// Solid ink black.
     pub const BLACK: Self = Self::new(0.08, 0.08, 0.10, 1.0);
+    /// Ink blue.
+    pub const BLUE: Self = Self::new(0.12, 0.35, 0.78, 1.0);
+    /// Ink crimson red.
+    pub const RED: Self = Self::new(0.78, 0.16, 0.18, 1.0);
+    /// Ink forest green.
+    pub const GREEN: Self = Self::new(0.10, 0.50, 0.32, 1.0);
     /// Crisp off-white paper background.
     pub const PAPER_LIGHT: Self = Self::new(0.985, 0.982, 0.968, 1.0);
     /// Deep slate dark-mode paper background.
@@ -84,11 +90,107 @@ pub enum StrokeLayer {
     UserInk,
 }
 
-/// A complete vector ink stroke.
+/// Parametric geometric shape primitive (Rnote Shaper tool).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ShapeKind {
+    /// Straight line segment from `start` to `end`.
+    Line {
+        /// Start point.
+        start: Point,
+        /// End point.
+        end: Point,
+    },
+    /// Axis-aligned rectangle defined by two opposite corners.
+    Rectangle {
+        /// First corner.
+        p0: Point,
+        /// Opposite corner.
+        p1: Point,
+    },
+    /// Axis-aligned ellipse inscribed in the bounding box of `p0` and `p1`.
+    Ellipse {
+        /// First corner.
+        p0: Point,
+        /// Opposite corner.
+        p1: Point,
+    },
+    /// Directed arrow from `start` to `end`.
+    Arrow {
+        /// Tail point.
+        start: Point,
+        /// Tip point.
+        end: Point,
+    },
+}
+
+impl ShapeKind {
+    /// Translates the shape by `(dx, dy)`.
+    pub fn translate(&mut self, dx: f64, dy: f64) {
+        let delta = Vec2::new(dx, dy);
+        match self {
+            Self::Line { start, end } | Self::Arrow { start, end } => {
+                *start += delta;
+                *end += delta;
+            }
+            Self::Rectangle { p0, p1 } | Self::Ellipse { p0, p1 } => {
+                *p0 += delta;
+                *p1 += delta;
+            }
+        }
+    }
+
+    /// Samples the shape into polyline points in world coordinates for unified hit-testing.
+    #[must_use]
+    pub fn to_sample_points(&self) -> Vec<Point> {
+        match *self {
+            Self::Line { start, end } => vec![start, end],
+            Self::Arrow { start, end } => {
+                let delta = end - start;
+                if delta.hypot2() <= 1e-9 {
+                    return vec![start, end];
+                }
+                let dir = delta.normalize();
+                let head_len = delta.hypot().clamp(6.0, 18.0);
+                let perp = Vec2::new(-dir.y, dir.x);
+                let wing1 = end - dir * head_len + perp * (head_len * 0.55);
+                let wing2 = end - dir * head_len - perp * (head_len * 0.55);
+                vec![start, end, wing1, end, wing2]
+            }
+            Self::Rectangle { p0, p1 } => {
+                let rect = Rect::from_points(p0, p1);
+                vec![
+                    Point::new(rect.x0, rect.y0),
+                    Point::new(rect.x1, rect.y0),
+                    Point::new(rect.x1, rect.y1),
+                    Point::new(rect.x0, rect.y1),
+                    Point::new(rect.x0, rect.y0),
+                ]
+            }
+            Self::Ellipse { p0, p1 } => {
+                let rect = Rect::from_points(p0, p1);
+                let cx = (rect.x0 + rect.x1) * 0.5;
+                let cy = (rect.y0 + rect.y1) * 0.5;
+                let rx = rect.width() * 0.5;
+                let ry = rect.height() * 0.5;
+                (0..=32)
+                    .map(|i| {
+                        let theta = (f64::from(i) / 32.0) * std::f64::consts::TAU;
+                        Point::new(cx + rx * theta.cos(), cy + ry * theta.sin())
+                    })
+                    .collect()
+            }
+        }
+    }
+}
+
+/// A complete vector ink stroke or parametric shape stroke.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Stroke {
-    /// Sampled points in world space.
+    /// Sampled points in world space (empty if [`Self::shape`] is `Some`).
     pub points: Vec<StrokePoint>,
+    /// Optional parametric shape override.
+    #[serde(default)]
+    pub shape: Option<ShapeKind>,
     /// Stroke color.
     pub color: Color,
     /// Base stroke width in world units.
@@ -102,7 +204,7 @@ pub struct Stroke {
 }
 
 impl Stroke {
-    /// Creates a new stroke and computes its world-space bounding box.
+    /// Creates a new freehand stroke and computes its world-space bounding box.
     #[must_use]
     pub fn new(
         points: Vec<StrokePoint>,
@@ -116,6 +218,7 @@ impl Stroke {
         };
         let mut stroke = Self {
             points,
+            shape: None,
             color,
             base_width: base_width.max(0.25),
             preset,
@@ -126,16 +229,59 @@ impl Stroke {
         stroke
     }
 
+    /// Creates a new parametric shape stroke.
+    #[must_use]
+    pub fn new_shape(shape: ShapeKind, color: Color, base_width: f32) -> Self {
+        let mut stroke = Self {
+            points: Vec::new(),
+            shape: Some(shape),
+            color,
+            base_width: base_width.max(0.25),
+            preset: BrushPreset::Fineliner,
+            layer: StrokeLayer::UserInk,
+            bounds: Rect::ZERO,
+        };
+        stroke.recompute_bounds();
+        stroke
+    }
+
     /// Appends a point to the stroke and expands its bounding box incrementally.
     pub fn push_point(&mut self, point: StrokePoint) {
         let pad = f64::from(self.base_width) * 0.75;
         let pt_rect = Rect::from_center_size(point.pos, (pad * 2.0, pad * 2.0));
-        if self.points.is_empty() {
+        if self.points.is_empty() && self.shape.is_none() {
             self.bounds = pt_rect;
         } else {
             self.bounds = self.bounds.union(pt_rect);
         }
         self.points.push(point);
+    }
+
+    /// Returns smoothed points using a lightweight 3-tap weighted filter (preserving endpoints).
+    #[must_use]
+    pub fn smoothed_points(&self) -> Vec<StrokePoint> {
+        if self.points.len() <= 2 {
+            return self.points.clone();
+        }
+        let mut out = Vec::with_capacity(self.points.len());
+        out.push(self.points[0]);
+        for win in self.points.windows(3) {
+            let a = win[0];
+            let b = win[1];
+            let c = win[2];
+            out.push(StrokePoint {
+                pos: Point::new(
+                    a.pos.x * 0.2 + b.pos.x * 0.6 + c.pos.x * 0.2,
+                    a.pos.y * 0.2 + b.pos.y * 0.6 + c.pos.y * 0.2,
+                ),
+                pressure: a.pressure * 0.2 + b.pressure * 0.6 + c.pressure * 0.2,
+                timestamp_s: b.timestamp_s,
+            });
+        }
+        if let Some(&last) = self.points.last() {
+            out.push(last);
+        }
+        out
     }
 
     /// Returns the cached world-space bounding box.
@@ -144,28 +290,167 @@ impl Stroke {
         self.bounds
     }
 
-    /// Translates all points in the stroke by `(dx, dy)` and updates bounds.
+    /// Translates the stroke by `(dx, dy)` and updates bounds.
     pub fn translate(&mut self, dx: f64, dy: f64) {
         for pt in &mut self.points {
             pt.pos.x += dx;
             pt.pos.y += dy;
         }
-        self.bounds = self.bounds + kurbo::Vec2::new(dx, dy);
+        if let Some(shape) = &mut self.shape {
+            shape.translate(dx, dy);
+        }
+        self.bounds = self.bounds + Vec2::new(dx, dy);
     }
 
     /// Recomputes the bounding box from scratch.
     pub fn recompute_bounds(&mut self) {
+        let pad = f64::from(self.base_width) * 0.75;
+        if let Some(shape) = &self.shape {
+            let pts = shape.to_sample_points();
+            if let Some(first) = pts.first() {
+                let mut rect = Rect::from_center_size(*first, (pad * 2.0, pad * 2.0));
+                for p in pts.iter().skip(1) {
+                    rect = rect.union(Rect::from_center_size(*p, (pad * 2.0, pad * 2.0)));
+                }
+                self.bounds = rect;
+                return;
+            }
+        }
+
         let Some(first) = self.points.first() else {
             self.bounds = Rect::ZERO;
             return;
         };
-        let pad = f64::from(self.base_width) * 0.75;
         let mut rect = Rect::from_center_size(first.pos, (pad * 2.0, pad * 2.0));
         for pt in self.points.iter().skip(1) {
             rect = rect.union(Rect::from_center_size(pt.pos, (pad * 2.0, pad * 2.0)));
         }
         self.bounds = rect;
     }
+
+    /// Checks whether any segment or point of the stroke intersects a circular eraser cursor.
+    #[must_use]
+    pub fn intersects_circle(&self, center: Point, radius: f64) -> bool {
+        let effective_r = radius + f64::from(self.base_width) * 0.5;
+        let r_sq = effective_r * effective_r;
+
+        if let Some(shape) = &self.shape {
+            let pts = shape.to_sample_points();
+            return polyline_intersects_circle(&pts, center, r_sq);
+        }
+
+        if self.points.len() == 1 {
+            return (self.points[0].pos - center).hypot2() <= r_sq;
+        }
+        let pts: Vec<Point> = self.points.iter().map(|p| p.pos).collect();
+        polyline_intersects_circle(&pts, center, r_sq)
+    }
+
+    /// Splits a freehand stroke at points inside the eraser circle, returning remaining sub-strokes.
+    /// Parametric shapes return empty if hit (deleted whole).
+    #[must_use]
+    pub fn split_by_eraser(&self, center: Point, radius: f64) -> Vec<Self> {
+        if self.shape.is_some() {
+            return if self.intersects_circle(center, radius) {
+                Vec::new()
+            } else {
+                vec![self.clone()]
+            };
+        }
+
+        let effective_r = radius + f64::from(self.base_width) * 0.35;
+        let r_sq = effective_r * effective_r;
+        let mut chunks: Vec<Vec<StrokePoint>> = Vec::new();
+        let mut current: Vec<StrokePoint> = Vec::new();
+
+        for &pt in &self.points {
+            if (pt.pos - center).hypot2() <= r_sq {
+                if !current.is_empty() {
+                    chunks.push(std::mem::take(&mut current));
+                }
+            } else {
+                current.push(pt);
+            }
+        }
+        if !current.is_empty() {
+            chunks.push(current);
+        }
+
+        chunks
+            .into_iter()
+            .filter(|pts| !pts.is_empty())
+            .map(|pts| {
+                let mut s = Self::new(pts, self.color, self.base_width, self.preset);
+                s.layer = self.layer;
+                s
+            })
+            .collect()
+    }
+
+    /// Returns `true` if the stroke's representative points are inside `polygon`.
+    #[must_use]
+    pub fn is_enclosed_by_polygon(&self, polygon: &[Point]) -> bool {
+        if polygon.len() < 3 {
+            return false;
+        }
+        if let Some(shape) = &self.shape {
+            let pts = shape.to_sample_points();
+            return !pts.is_empty() && pts.iter().all(|&p| point_in_polygon(p, polygon));
+        }
+        !self.points.is_empty()
+            && self
+                .points
+                .iter()
+                .all(|pt| point_in_polygon(pt.pos, polygon))
+    }
+}
+
+fn polyline_intersects_circle(pts: &[Point], center: Point, r_sq: f64) -> bool {
+    if pts.is_empty() {
+        return false;
+    }
+    if pts.len() == 1 {
+        return (pts[0] - center).hypot2() <= r_sq;
+    }
+    for win in pts.windows(2) {
+        if dist_sq_point_to_segment(center, win[0], win[1]) <= r_sq {
+            return true;
+        }
+    }
+    false
+}
+
+fn dist_sq_point_to_segment(p: Point, a: Point, b: Point) -> f64 {
+    let ab = b - a;
+    let len_sq = ab.hypot2();
+    if len_sq <= f64::EPSILON {
+        return (p - a).hypot2();
+    }
+    let t = ((p - a).dot(ab) / len_sq).clamp(0.0, 1.0);
+    let proj = a + ab * t;
+    (p - proj).hypot2()
+}
+
+/// Ray-casting point-in-polygon test.
+#[must_use]
+pub fn point_in_polygon(pt: Point, polygon: &[Point]) -> bool {
+    let mut inside = false;
+    let n = polygon.len();
+    if n < 3 {
+        return false;
+    }
+    let mut j = n - 1;
+    for i in 0..n {
+        let pi = polygon[i];
+        let pj = polygon[j];
+        let intersects = ((pi.y > pt.y) != (pj.y > pt.y))
+            && (pt.x < (pj.x - pi.x) * (pt.y - pi.y) / (pj.y - pi.y + 1e-12) + pi.x);
+        if intersects {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
 }
 
 #[cfg(test)]
@@ -197,16 +482,79 @@ mod tests {
         let mut stroke = Stroke::new(
             vec![
                 StrokePoint::new(0.0, 0.0, 0.5, 0.0),
-                StrokePoint::new(10.0, 20.0, 0.5, 0.1),
+                StrokePoint::new(10.0, 20.0, 0.7, 0.01),
             ],
             Color::BLACK,
             4.0,
-            BrushPreset::Fineliner,
+            BrushPreset::FountainPen,
         );
         let orig_bounds = stroke.bounds();
         stroke.translate(15.0, -5.0);
+
         assert_eq!(stroke.points[0].pos, Point::new(15.0, -5.0));
         assert_eq!(stroke.points[1].pos, Point::new(25.0, 15.0));
-        assert_eq!(stroke.bounds(), orig_bounds + kurbo::Vec2::new(15.0, -5.0));
+        assert_eq!(stroke.bounds(), orig_bounds + Vec2::new(15.0, -5.0));
+    }
+
+    #[test]
+    fn split_by_eraser_divides_stroke_into_two_halves() {
+        let pts = (0..=10)
+            .map(|i| StrokePoint::new(f64::from(i) * 10.0, 0.0, 0.6, f64::from(i) * 0.01))
+            .collect();
+        let stroke = Stroke::new(pts, Color::BLACK, 2.0, BrushPreset::Fineliner);
+        let split = stroke.split_by_eraser(Point::new(50.0, 0.0), 12.0);
+        assert_eq!(split.len(), 2);
+        assert!(split[0].points.last().is_some_and(|p| p.pos.x < 40.0));
+        assert!(split[1].points.first().is_some_and(|p| p.pos.x > 60.0));
+    }
+
+    #[test]
+    fn lasso_polygon_enclosure_and_shape_bounds_work() {
+        let lasso = vec![
+            Point::new(-10.0, -10.0),
+            Point::new(50.0, -10.0),
+            Point::new(50.0, 50.0),
+            Point::new(-10.0, 50.0),
+        ];
+        let inside = Stroke::new_shape(
+            ShapeKind::Rectangle {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(20.0, 20.0),
+            },
+            Color::BLUE,
+            2.0,
+        );
+        let outside = Stroke::new_shape(
+            ShapeKind::Line {
+                start: Point::new(0.0, 0.0),
+                end: Point::new(90.0, 90.0),
+            },
+            Color::RED,
+            2.0,
+        );
+        assert!(inside.is_enclosed_by_polygon(&lasso));
+        assert!(!outside.is_enclosed_by_polygon(&lasso));
+    }
+
+    #[test]
+    fn zero_length_arrow_has_finite_bounds_and_sample_points() {
+        let arrow = Stroke::new_shape(
+            ShapeKind::Arrow {
+                start: Point::new(42.0, -17.0),
+                end: Point::new(42.0, -17.0),
+            },
+            Color::RED,
+            3.0,
+        );
+        let bounds = arrow.bounds();
+        assert!(bounds.x0.is_finite() && bounds.y0.is_finite());
+        assert!(bounds.x1.is_finite() && bounds.y1.is_finite());
+        let pts = arrow
+            .shape
+            .as_ref()
+            .map(ShapeKind::to_sample_points)
+            .unwrap_or_default();
+        assert!(!pts.is_empty());
+        assert!(pts.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
     }
 }

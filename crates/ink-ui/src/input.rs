@@ -1,4 +1,19 @@
-//! Unified stylus, mouse, and multi-touch input state machine with palm rejection.
+//! Unified stylus, mouse, and multi-touch input state machine with palm rejection & 240Hz Apple Pencil queue.
+
+use std::sync::{Arc, Mutex};
+
+/// Geometric shape mode for the Shaper tool.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShapeToolMode {
+    /// Straight line segment.
+    Line,
+    /// Axis-aligned rectangle.
+    Rectangle,
+    /// Axis-aligned ellipse.
+    Ellipse,
+    /// Directed arrow.
+    Arrow,
+}
 
 /// Active editing tool selected in the floating toolbar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -10,6 +25,99 @@ pub enum ActiveTool {
     Eraser,
     /// Lasso selection.
     Lasso,
+    /// Parametric geometric shape tool.
+    Shape(ShapeToolMode),
+}
+
+/// Lifecycle phase of a hardware stylus sample (Apple Pencil / tablet pen).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum StylusPhase {
+    /// Stylus touched down.
+    Began = 0,
+    /// Stylus moved (including 240Hz coalesced samples).
+    Moved = 1,
+    /// Stylus lifted.
+    Ended = 2,
+    /// Stylus touch cancelled by OS.
+    Cancelled = 3,
+}
+
+/// Hardware stylus sample bridged from iPadOS `UITouch` or desktop tablet events.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StylusSample {
+    /// Lifecycle phase.
+    pub phase: StylusPhase,
+    /// Screen X coordinate in points.
+    pub x: f32,
+    /// Screen Y coordinate in points.
+    pub y: f32,
+    /// Normalized force/pressure in `0.0..=1.0`.
+    pub pressure: f32,
+    /// Altitude/azimuth tilt X in radians.
+    pub tilt_x: f32,
+    /// Altitude/azimuth tilt Y in radians.
+    pub tilt_y: f32,
+    /// Timestamp in seconds.
+    pub timestamp_s: f64,
+}
+
+/// Two-finger pan/zoom gesture delta bridged from platform touch recognizers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TouchPanZoom {
+    /// Screen-space pan delta X.
+    pub pan_dx: f32,
+    /// Screen-space pan delta Y.
+    pub pan_dy: f32,
+    /// Multiplicative zoom delta (`1.0` = no zoom change).
+    pub zoom_factor: f32,
+    /// Gesture anchor X in screen points.
+    pub anchor_x: f32,
+    /// Gesture anchor Y in screen points.
+    pub anchor_y: f32,
+}
+
+/// Thread-safe event buffer connecting Swift/Obj-C `UITouch` callbacks to `RnoteApp::update`.
+#[derive(Debug, Default, Clone)]
+pub struct StylusEventQueue {
+    stylus: Arc<Mutex<Vec<StylusSample>>>,
+    pan_zoom: Arc<Mutex<Vec<TouchPanZoom>>>,
+}
+
+impl StylusEventQueue {
+    /// Pushes a coalesced stylus sample into the queue.
+    pub fn push_stylus(&self, sample: StylusSample) {
+        if let Ok(mut guard) = self.stylus.lock() {
+            guard.push(sample);
+        }
+    }
+
+    /// Pushes a two-finger touch pan/zoom event into the queue.
+    pub fn push_pan_zoom(&self, gesture: TouchPanZoom) {
+        if let Ok(mut guard) = self.pan_zoom.lock() {
+            guard.push(gesture);
+        }
+    }
+
+    /// Drains all pending stylus samples in arrival order.
+    #[must_use]
+    pub fn drain_stylus(&self) -> Vec<StylusSample> {
+        if let Ok(mut guard) = self.stylus.lock() {
+            std::mem::take(&mut *guard)
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Drains all pending two-finger touch pan/zoom gestures.
+    #[must_use]
+    pub fn drain_pan_zoom(&self) -> Vec<TouchPanZoom> {
+        if let Ok(mut guard) = self.pan_zoom.lock() {
+            std::mem::take(&mut *guard)
+        } else {
+            Vec::new()
+        }
+    }
 }
 
 /// Classified pointer input source.
@@ -81,5 +189,33 @@ mod tests {
             state.route_pointer(PointerSource::Touch, 2),
             RoutedAction::PanZoom
         );
+    }
+
+    #[test]
+    fn stylus_queue_buffers_and_drains_in_order() {
+        let queue = StylusEventQueue::default();
+        queue.push_stylus(StylusSample {
+            phase: StylusPhase::Began,
+            x: 10.0,
+            y: 20.0,
+            pressure: 0.4,
+            tilt_x: 0.1,
+            tilt_y: 0.0,
+            timestamp_s: 0.0,
+        });
+        queue.push_stylus(StylusSample {
+            phase: StylusPhase::Moved,
+            x: 14.0,
+            y: 24.0,
+            pressure: 0.7,
+            tilt_x: 0.1,
+            tilt_y: 0.0,
+            timestamp_s: 0.004,
+        });
+        let drained = queue.drain_stylus();
+        assert_eq!(drained.len(), 2);
+        assert_eq!(drained[0].phase, StylusPhase::Began);
+        assert_eq!(drained[1].phase, StylusPhase::Moved);
+        assert!(queue.drain_stylus().is_empty());
     }
 }
