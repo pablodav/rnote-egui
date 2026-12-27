@@ -35,6 +35,9 @@ impl Color {
     pub const PAPER_LIGHT: Self = Self::new(0.985, 0.982, 0.968, 1.0);
     /// Deep slate dark-mode paper background.
     pub const PAPER_DARK: Self = Self::new(0.11, 0.12, 0.14, 1.0);
+    /// Default light-paper grid line/dot color (`RGBA 149, 149, 149, 140`).
+    pub const DEFAULT_GRID_LIGHT: Self =
+        Self::new(149.0 / 255.0, 149.0 / 255.0, 149.0 / 255.0, 140.0 / 255.0);
     /// Translucent yellow highlighter.
     pub const HIGHLIGHTER_YELLOW: Self = Self::new(1.0, 0.88, 0.20, 0.38);
 
@@ -123,6 +126,34 @@ pub enum ShapeKind {
         /// Tip point.
         end: Point,
     },
+    /// 2D four-quadrant X-Y coordinate cross inscribed in the bounding box of `p0` and `p1`.
+    CoordSystem2D {
+        /// First corner.
+        p0: Point,
+        /// Opposite corner.
+        p1: Point,
+    },
+    /// 1st-quadrant 2D L-shaped X-Y axes inscribed in the bounding box of `p0` and `p1`.
+    QuadrantCoordSystem2D {
+        /// First corner.
+        p0: Point,
+        /// Opposite corner.
+        p1: Point,
+    },
+    /// 3D X-Y-Z coordinate axes inscribed in the bounding box of `p0` and `p1`.
+    CoordSystem3D {
+        /// First corner.
+        p0: Point,
+        /// Opposite corner.
+        p1: Point,
+    },
+    /// Uniform rectangular table/grid inscribed in the bounding box of `p0` and `p1`.
+    Grid {
+        /// First corner.
+        p0: Point,
+        /// Opposite corner.
+        p1: Point,
+    },
 }
 
 impl ShapeKind {
@@ -134,39 +165,44 @@ impl ShapeKind {
                 *start += delta;
                 *end += delta;
             }
-            Self::Rectangle { p0, p1 } | Self::Ellipse { p0, p1 } => {
+            Self::Rectangle { p0, p1 }
+            | Self::Ellipse { p0, p1 }
+            | Self::CoordSystem2D { p0, p1 }
+            | Self::QuadrantCoordSystem2D { p0, p1 }
+            | Self::CoordSystem3D { p0, p1 }
+            | Self::Grid { p0, p1 } => {
                 *p0 += delta;
                 *p1 += delta;
             }
         }
     }
 
-    /// Samples the shape into polyline points in world coordinates for unified hit-testing.
+    /// Samples the shape into disjoint polylines in world coordinates for rendering and hit-testing.
     #[must_use]
-    pub fn to_sample_points(&self) -> Vec<Point> {
+    pub fn to_polylines(&self) -> Vec<Vec<Point>> {
         match *self {
-            Self::Line { start, end } => vec![start, end],
+            Self::Line { start, end } => vec![vec![start, end]],
             Self::Arrow { start, end } => {
                 let delta = end - start;
                 if delta.hypot2() <= 1e-9 {
-                    return vec![start, end];
+                    return vec![vec![start, end]];
                 }
                 let dir = delta.normalize();
                 let head_len = delta.hypot().clamp(6.0, 18.0);
                 let perp = Vec2::new(-dir.y, dir.x);
                 let wing1 = end - dir * head_len + perp * (head_len * 0.55);
                 let wing2 = end - dir * head_len - perp * (head_len * 0.55);
-                vec![start, end, wing1, end, wing2]
+                vec![vec![start, end], vec![wing1, end, wing2]]
             }
             Self::Rectangle { p0, p1 } => {
                 let rect = Rect::from_points(p0, p1);
-                vec![
+                vec![vec![
                     Point::new(rect.x0, rect.y0),
                     Point::new(rect.x1, rect.y0),
                     Point::new(rect.x1, rect.y1),
                     Point::new(rect.x0, rect.y1),
                     Point::new(rect.x0, rect.y0),
-                ]
+                ]]
             }
             Self::Ellipse { p0, p1 } => {
                 let rect = Rect::from_points(p0, p1);
@@ -174,14 +210,70 @@ impl ShapeKind {
                 let cy = (rect.y0 + rect.y1) * 0.5;
                 let rx = rect.width() * 0.5;
                 let ry = rect.height() * 0.5;
-                (0..=64)
-                    .map(|i| {
-                        let theta = (f64::from(i) / 64.0) * std::f64::consts::TAU;
-                        Point::new(cx + rx * theta.cos(), cy + ry * theta.sin())
-                    })
-                    .collect()
+                vec![
+                    (0..=64)
+                        .map(|i| {
+                            let theta = (f64::from(i) / 64.0) * std::f64::consts::TAU;
+                            Point::new(cx + rx * theta.cos(), cy + ry * theta.sin())
+                        })
+                        .collect(),
+                ]
+            }
+            Self::CoordSystem2D { p0, p1 } => {
+                let rect = Rect::from_points(p0, p1);
+                let cx = (rect.x0 + rect.x1) * 0.5;
+                let cy = (rect.y0 + rect.y1) * 0.5;
+                vec![
+                    vec![Point::new(rect.x0, cy), Point::new(rect.x1, cy)],
+                    vec![Point::new(cx, rect.y0), Point::new(cx, rect.y1)],
+                ]
+            }
+            Self::QuadrantCoordSystem2D { p0, p1 } => {
+                let rect = Rect::from_points(p0, p1);
+                let origin = Point::new(rect.x0, rect.y1);
+                vec![
+                    vec![origin, Point::new(rect.x0, rect.y0)],
+                    vec![origin, Point::new(rect.x1, rect.y1)],
+                ]
+            }
+            Self::CoordSystem3D { p0, p1 } => {
+                let rect = Rect::from_points(p0, p1);
+                let cx = (rect.x0 + rect.x1) * 0.5;
+                let cy = (rect.y0 + rect.y1) * 0.5;
+                let x_off = (rect.width() + rect.height()) * 0.125;
+                vec![
+                    vec![Point::new(cx, rect.y0), Point::new(cx, rect.y1)],
+                    vec![Point::new(rect.x0, cy), Point::new(rect.x1, cy)],
+                    vec![
+                        Point::new(cx - x_off, cy + x_off),
+                        Point::new(cx + x_off, cy - x_off),
+                    ],
+                ]
+            }
+            Self::Grid { p0, p1 } => {
+                let rect = Rect::from_points(p0, p1);
+                let cols = ((rect.width() / 32.0).round() as usize).clamp(2, 12);
+                let rows = ((rect.height() / 32.0).round() as usize).clamp(2, 12);
+                let mut lines = Vec::with_capacity(cols + rows + 2);
+                for c in 0..=cols {
+                    let t = c as f64 / cols as f64;
+                    let x = rect.x0 + rect.width() * t;
+                    lines.push(vec![Point::new(x, rect.y0), Point::new(x, rect.y1)]);
+                }
+                for r in 0..=rows {
+                    let t = r as f64 / rows as f64;
+                    let y = rect.y0 + rect.height() * t;
+                    lines.push(vec![Point::new(rect.x0, y), Point::new(rect.x1, y)]);
+                }
+                lines
             }
         }
+    }
+
+    /// Samples all shape points into a single flat vector in world coordinates.
+    #[must_use]
+    pub fn to_sample_points(&self) -> Vec<Point> {
+        self.to_polylines().into_iter().flatten().collect()
     }
 }
 
@@ -431,8 +523,10 @@ impl Stroke {
         let r_sq = effective_r * effective_r;
 
         if let Some(shape) = &self.shape {
-            let pts = shape.to_sample_points();
-            return polyline_intersects_circle(&pts, center, r_sq);
+            return shape
+                .to_polylines()
+                .iter()
+                .any(|pts| polyline_intersects_circle(pts, center, r_sq));
         }
 
         if self.points.len() == 1 {
@@ -499,8 +593,11 @@ impl Stroke {
             return corners.iter().all(|&p| point_in_polygon(p, polygon));
         }
         if let Some(shape) = &self.shape {
-            let pts = shape.to_sample_points();
-            return !pts.is_empty() && pts.iter().all(|&p| point_in_polygon(p, polygon));
+            let polylines = shape.to_polylines();
+            return !polylines.is_empty()
+                && polylines.iter().all(|pts| {
+                    !pts.is_empty() && pts.iter().all(|&p| point_in_polygon(p, polygon))
+                });
         }
         !self.points.is_empty()
             && self
@@ -685,5 +782,79 @@ mod tests {
                 .iter()
                 .all(|p| p.pos.x.is_finite() && p.pos.y.is_finite())
         );
+    }
+
+    #[test]
+    fn default_light_grid_color_is_rgba_149_149_149_140() {
+        let c = Color::DEFAULT_GRID_LIGHT;
+        assert_eq!((c.r * 255.0).round() as u8, 149);
+        assert_eq!((c.g * 255.0).round() as u8, 149);
+        assert_eq!((c.b * 255.0).round() as u8, 149);
+        assert_eq!((c.a * 255.0).round() as u8, 140);
+    }
+
+    #[test]
+    fn disjoint_coordinate_shapes_avoid_phantom_diagonals_and_translate() {
+        let cross = Stroke::new_shape(
+            ShapeKind::CoordSystem2D {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(100.0, 100.0),
+            },
+            Color::BLACK,
+            2.0,
+        );
+        // Center intersection and both axes hit.
+        assert!(cross.intersects_circle(Point::new(50.0, 50.0), 4.0));
+        assert!(cross.intersects_circle(Point::new(10.0, 50.0), 4.0));
+        assert!(cross.intersects_circle(Point::new(50.0, 90.0), 4.0));
+        // Quadrant interior far from both axes must NOT hit.
+        assert!(!cross.intersects_circle(Point::new(20.0, 20.0), 4.0));
+        assert!(!cross.intersects_circle(Point::new(80.0, 20.0), 4.0));
+
+        let mut quad = Stroke::new_shape(
+            ShapeKind::QuadrantCoordSystem2D {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(100.0, 100.0),
+            },
+            Color::BLUE,
+            2.0,
+        );
+        assert!(quad.intersects_circle(Point::new(0.0, 100.0), 4.0));
+        // Diagonal (0,0)-(100,100) has no stroke segment on QuadrantCoordSystem2D.
+        assert!(!quad.intersects_circle(Point::new(50.0, 50.0), 4.0));
+        quad.translate(25.0, -10.0);
+        assert!(quad.intersects_circle(Point::new(25.0, 90.0), 4.0));
+
+        let axes_3d = Stroke::new_shape(
+            ShapeKind::CoordSystem3D {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(80.0, 80.0),
+            },
+            Color::RED,
+            2.0,
+        );
+        assert_eq!(
+            axes_3d.shape.as_ref().map(|s| s.to_polylines().len()),
+            Some(3)
+        );
+        assert!(axes_3d.intersects_circle(Point::new(40.0, 40.0), 3.0));
+
+        let grid = Stroke::new_shape(
+            ShapeKind::Grid {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(96.0, 64.0),
+            },
+            Color::GREEN,
+            2.0,
+        );
+        // 96/32=3 cols -> 4 vertical lines, 64/32=2 rows -> 3 horizontal lines => 7 polylines.
+        assert_eq!(grid.shape.as_ref().map(|s| s.to_polylines().len()), Some(7));
+        let lasso = vec![
+            Point::new(-10.0, -10.0),
+            Point::new(110.0, -10.0),
+            Point::new(110.0, 80.0),
+            Point::new(-10.0, 80.0),
+        ];
+        assert!(grid.is_enclosed_by_polygon(&lasso));
     }
 }

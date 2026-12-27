@@ -83,6 +83,14 @@ pub enum Icon {
     ShapeEllipse,
     /// Arrow shape builder.
     ShapeArrow,
+    /// 2D four-quadrant X-Y coordinate cross builder.
+    ShapeCoordSystem2D,
+    /// 1st-quadrant 2D coordinate axes builder.
+    ShapeQuadrantCoordSystem2D,
+    /// 3D X-Y-Z coordinate axes builder.
+    ShapeCoordSystem3D,
+    /// Rectangular grid shape builder.
+    ShapeGrid,
     /// Workspace browser tab icon.
     Workspace,
     /// Settings gear tab icon.
@@ -188,6 +196,20 @@ impl Icon {
             }
             Self::ShapeArrow => {
                 egui::include_image!("../assets/icons/shapebuilder-arrow-symbolic.svg")
+            }
+            Self::ShapeCoordSystem2D => {
+                egui::include_image!("../assets/icons/shapebuilder-coordsystem2d-symbolic.svg")
+            }
+            Self::ShapeQuadrantCoordSystem2D => {
+                egui::include_image!(
+                    "../assets/icons/shapebuilder-quadrantcoordsystem2d-symbolic.svg"
+                )
+            }
+            Self::ShapeCoordSystem3D => {
+                egui::include_image!("../assets/icons/shapebuilder-coordsystem3d-symbolic.svg")
+            }
+            Self::ShapeGrid => {
+                egui::include_image!("../assets/icons/shapebuilder-grid-symbolic.svg")
             }
             Self::Workspace => {
                 egui::include_image!("../assets/icons/workspacebrowser-symbolic.svg")

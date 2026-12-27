@@ -13,6 +13,14 @@ pub enum ShapeToolMode {
     Ellipse,
     /// Directed arrow.
     Arrow,
+    /// 2D four-quadrant X-Y coordinate system cross.
+    CoordSystem2D,
+    /// 1st-quadrant 2D L-shaped coordinate axes.
+    QuadrantCoordSystem2D,
+    /// 3D X-Y-Z coordinate axes.
+    CoordSystem3D,
+    /// Rectangular table/grid shape.
+    Grid,
 }
 
 /// Utility mode for Rnote's Tools pen.

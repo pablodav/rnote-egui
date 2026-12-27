@@ -761,7 +761,7 @@ impl RnoteApp {
             }
         } else {
             self.document.paper.background = Color::PAPER_LIGHT;
-            self.document.paper.grid_color = Color::new(0.76, 0.80, 0.86, 0.55);
+            self.document.paper.grid_color = Color::DEFAULT_GRID_LIGHT;
             self.document.paper.format_border_color = Color::new(0.68, 0.72, 0.78, 0.85);
             if self.active_color == Color::new(0.95, 0.96, 0.98, 1.0) {
                 self.active_color = Color::BLACK;
@@ -1748,6 +1748,12 @@ fn build_shape(mode: ShapeToolMode, start: Point, end: Point) -> ShapeKind {
         ShapeToolMode::Rectangle => ShapeKind::Rectangle { p0: start, p1: end },
         ShapeToolMode::Ellipse => ShapeKind::Ellipse { p0: start, p1: end },
         ShapeToolMode::Arrow => ShapeKind::Arrow { start, end },
+        ShapeToolMode::CoordSystem2D => ShapeKind::CoordSystem2D { p0: start, p1: end },
+        ShapeToolMode::QuadrantCoordSystem2D => {
+            ShapeKind::QuadrantCoordSystem2D { p0: start, p1: end }
+        }
+        ShapeToolMode::CoordSystem3D => ShapeKind::CoordSystem3D { p0: start, p1: end },
+        ShapeToolMode::Grid => ShapeKind::Grid { p0: start, p1: end },
     }
 }
 
@@ -2444,5 +2450,56 @@ mod tests {
         );
         assert_eq!(fresh_app.i18n.locale(), "es");
         assert!(fresh_app.input.touch_drawing);
+    }
+
+    #[test]
+    fn shaper_2d_coord_cross_button_and_drag_creates_shape() {
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 680.0))
+            .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), RnoteApp::new());
+        harness.state_mut().input.active_tool = ActiveTool::Shape(ShapeToolMode::Rectangle);
+        harness.run();
+
+        harness.get_by_label("2D Coordinate System").click();
+        harness.run();
+        assert_eq!(
+            harness.state().input.active_tool,
+            ActiveTool::Shape(ShapeToolMode::CoordSystem2D)
+        );
+
+        let p0 = egui::pos2(360.0, 260.0);
+        let p1 = egui::pos2(520.0, 420.0);
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(p0));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: p0,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(p1));
+        harness.run();
+
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: p1,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+
+        let strokes: Vec<_> = harness.state().document.iter_strokes().collect();
+        assert_eq!(strokes.len(), 1);
+        assert!(matches!(
+            strokes[0].1.shape,
+            Some(ShapeKind::CoordSystem2D { .. })
+        ));
     }
 }

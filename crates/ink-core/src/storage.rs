@@ -348,15 +348,35 @@ mod tests {
             4.0,
             BrushPreset::FountainPen,
         ));
+        for shape in [
+            ShapeKind::CoordSystem2D {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(80.0, 80.0),
+            },
+            ShapeKind::QuadrantCoordSystem2D {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(60.0, 60.0),
+            },
+            ShapeKind::CoordSystem3D {
+                p0: Point::new(10.0, 10.0),
+                p1: Point::new(90.0, 90.0),
+            },
+            ShapeKind::Grid {
+                p0: Point::new(20.0, 20.0),
+                p1: Point::new(116.0, 84.0),
+            },
+        ] {
+            doc.add_stroke(Stroke::new_shape(shape, Color::BLUE, 2.5));
+        }
 
         let bytes = save_inkbook(&doc).expect("save should succeed");
         let loaded = load_inkbook(&bytes).expect("load should succeed");
-        assert_eq!(loaded.stroke_count(), 1);
+        assert_eq!(loaded.stroke_count(), 5);
         assert_eq!(
             loaded
                 .visible_strokes(kurbo::Rect::new(0.0, 0.0, 25.0, 35.0))
                 .len(),
-            1
+            5
         );
     }
 

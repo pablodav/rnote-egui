@@ -15,7 +15,7 @@ Welcome to `rnote-egui`! If you are familiar with desktop [**Rnote**](https://rn
    - Stroke nib target + Shape fill bucket target.
    - 8 Adwaita quick-select swatches + full RGBA custom Color Wheel popover.
 4. **Left Side Vertical Pen-Options Pill & Bottom-Center Pen Picker Pill:**
-   - Switch between **Brush** (`FountainPen`, `Fineliner`, `Highlighter`, `Textured`), **Shaper** (`Line`, `Rectangle`, `Ellipse`, `Arrow`), **Typewriter** (inline canvas text), **Eraser** (split-stroke or whole-stroke deletion), **Selector** (lasso polygon move, recolor, duplicate, delete), and **Tools** (`VerticalSpace`, `Zoom`, `Laser`).
+   - Switch between **Brush** (`FountainPen`, `Fineliner`, `Highlighter`, `Textured`), **Shaper** (`Line`, `Rectangle`, `Ellipse`, `Arrow`, `CoordSystem2D`, `QuadrantCoordSystem2D`, `CoordSystem3D`, `Grid`), **Typewriter** (inline canvas text), **Eraser** (split-stroke or whole-stroke deletion), **Selector** (lasso polygon move, recolor, duplicate, delete), and **Tools** (`VerticalSpace`, `Zoom`, `Laser`).
    - Adjust stroke width via `+`/`-` stepper or 3 proportional quick-width dots.
 
 ---

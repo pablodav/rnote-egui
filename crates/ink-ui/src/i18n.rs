@@ -186,6 +186,14 @@ fn supplementary_tr(locale: &str, msgid: &str) -> Option<&'static str> {
             "Stroke Color Target" => Some("Color de trazo"),
             "Fill Color Target" => Some("Color de relleno"),
             "Custom Color Picker" => Some("Selector de color personalizado"),
+            "Line" => Some("Línea"),
+            "Rectangle" => Some("Rectángulo"),
+            "Ellipse" => Some("Elipse"),
+            "Arrow" => Some("Flecha"),
+            "2D Coordinate System" => Some("Sistema de coordenadas 2D"),
+            "1st Quadrant Coordinate System" => Some("Sistema de coordenadas (1.er cuadrante)"),
+            "3D Coordinate System" => Some("Sistema de coordenadas 3D"),
+            "Shape Grid" => Some("Cuadrícula de tabla"),
             "No folder selected" => Some("Ninguna carpeta seleccionada"),
             "No .inkbook, .rnote, or .pdf files found in this folder." => {
                 Some("No se encontraron archivos .inkbook, .rnote o .pdf en esta carpeta.")

@@ -961,6 +961,7 @@ dependencies = [
  "ink-ui",
  "raw-window-handle",
  "rfd",
+ "tokio",
  "tracing",
  "tracing-subscriber",
  "wayland-backend",

@@ -1477,8 +1477,26 @@ pub fn draw_pen_options_sidebar(app: &mut RnoteApp, ctx: &egui::Context, canvas_
                                 (ShapeToolMode::Rectangle, Icon::ShapeRect, "Rectangle"),
                                 (ShapeToolMode::Ellipse, Icon::ShapeEllipse, "Ellipse"),
                                 (ShapeToolMode::Arrow, Icon::ShapeArrow, "Arrow"),
+                                (
+                                    ShapeToolMode::CoordSystem2D,
+                                    Icon::ShapeCoordSystem2D,
+                                    "2D Coordinate System",
+                                ),
+                                (
+                                    ShapeToolMode::QuadrantCoordSystem2D,
+                                    Icon::ShapeQuadrantCoordSystem2D,
+                                    "1st Quadrant Coordinate System",
+                                ),
+                                (
+                                    ShapeToolMode::CoordSystem3D,
+                                    Icon::ShapeCoordSystem3D,
+                                    "3D Coordinate System",
+                                ),
+                                (ShapeToolMode::Grid, Icon::ShapeGrid, "Shape Grid"),
                             ] {
-                                if icon_button(ui, icon, mode == shape_mode, tip).clicked() {
+                                if icon_button(ui, icon, mode == shape_mode, app.i18n.tr(tip))
+                                    .clicked()
+                                {
                                     app.input.active_tool = ActiveTool::Shape(shape_mode);
                                 }
                             }

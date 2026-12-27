@@ -274,7 +274,7 @@ impl Default for PaperConfig {
             background: Color::PAPER_LIGHT,
             grid_style: GridStyle::Square,
             grid_spacing: 32.0,
-            grid_color: Color::new(0.76, 0.80, 0.86, 0.55),
+            grid_color: Color::DEFAULT_GRID_LIGHT,
             layout: DocumentLayout::Infinite,
             page_format: PageFormat::A4,
             orientation: PageOrientation::Portrait,

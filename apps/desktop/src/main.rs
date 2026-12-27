@@ -14,6 +14,8 @@ struct DesktopShell {
     app: RnoteApp,
     last_saved_prefs: AppPreferences,
     #[cfg(target_os = "linux")]
+    dialog_rt: Option<tokio::runtime::Runtime>,
+    #[cfg(target_os = "linux")]
     tablet: Option<wayland_tablet::WaylandTabletBridge>,
     #[cfg(target_os = "linux")]
     tablet_stroke_on_canvas: bool,
@@ -24,6 +26,16 @@ struct DesktopShell {
 impl DesktopShell {
     fn new(cc: &eframe::CreationContext<'_>, app: RnoteApp) -> Self {
         #[cfg(target_os = "linux")]
+        let dialog_rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .map_err(|err| {
+                tracing::warn!("failed to create Tokio runtime for XDG file dialogs: {err}");
+                err
+            })
+            .ok();
+        #[cfg(target_os = "linux")]
         let tablet = wayland_tablet::WaylandTabletBridge::try_start(cc);
         #[cfg(not(target_os = "linux"))]
         let _ = cc;
@@ -31,6 +43,8 @@ impl DesktopShell {
         Self {
             app,
             last_saved_prefs,
+            #[cfg(target_os = "linux")]
+            dialog_rt,
             #[cfg(target_os = "linux")]
             tablet,
             #[cfg(target_os = "linux")]
@@ -40,137 +54,329 @@ impl DesktopShell {
         }
     }
 
-    fn handle_file_request(&mut self, req: FileDialogRequest) {
+    fn handle_file_request(&mut self, frame: &eframe::Frame, req: FileDialogRequest) {
         match req {
             FileDialogRequest::OpenDocument => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Notebooks & PDFs", &["inkbook", "rnote", "pdf"])
-                    .pick_file()
-                {
-                    self.open_path(&path);
+                match self.run_open_file_dialog(
+                    frame,
+                    "Notebooks & PDFs",
+                    &["inkbook", "rnote", "pdf"],
+                ) {
+                    Ok(Some(path)) => open_path(&mut self.app, &path),
+                    Ok(None) => {}
+                    Err(err) => self.app.status_message = Some(format!("File dialog error: {err}")),
                 }
             }
             FileDialogRequest::OpenPath(path) => {
-                self.open_path(&path);
+                open_path(&mut self.app, &path);
             }
-            FileDialogRequest::SelectWorkspaceFolder => {
-                if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+            FileDialogRequest::SelectWorkspaceFolder => match self.run_pick_folder_dialog(frame) {
+                Ok(Some(dir)) => {
                     self.app.workspace_dir = Some(dir);
                     self.app.refresh_workspace_files();
                 }
-            }
+                Ok(None) => {}
+                Err(err) => self.app.status_message = Some(format!("Folder dialog error: {err}")),
+            },
             FileDialogRequest::ImportPdf => {
-                if let Some(path) = rfd::FileDialog::new()
-                    .add_filter("PDF Documents", &["pdf"])
-                    .pick_file()
-                {
-                    self.import_pdf_path(&path);
+                match self.run_open_file_dialog(frame, "PDF Documents", &["pdf"]) {
+                    Ok(Some(path)) => import_pdf_path(&mut self.app, &path),
+                    Ok(None) => {}
+                    Err(err) => self.app.status_message = Some(format!("PDF dialog error: {err}")),
                 }
             }
             FileDialogRequest::SaveDocument => {
                 if let Some(path) = self.app.active_file_path.clone()
                     && path.extension().and_then(|e| e.to_str()) == Some("inkbook")
                 {
-                    self.save_to_path(&path);
+                    save_to_path(&mut self.app, &path);
                 } else {
-                    self.prompt_save_as();
+                    self.prompt_save_as(frame);
                 }
             }
             FileDialogRequest::SaveDocumentAs => {
-                self.prompt_save_as();
+                self.prompt_save_as(frame);
             }
         }
     }
 
-    fn open_path(&mut self, path: &PathBuf) {
-        let title = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("Document")
-            .to_owned();
-        let ext = path
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("inkbook");
-        if ext.eq_ignore_ascii_case("pdf") {
-            self.import_pdf_path(path);
-            return;
-        }
-        match std::fs::read(path) {
-            Ok(bytes) => {
-                if let Err(err) =
-                    self.app
-                        .load_document_from_bytes(title, Some(path.clone()), ext, &bytes)
-                {
-                    self.app.status_message = Some(format!("Failed to open file: {err}"));
-                } else {
-                    self.app.status_message = Some(format!("Opened {}", path.display()));
-                }
+    fn prompt_save_as(&mut self, frame: &eframe::Frame) {
+        let default_name = sanitize_default_filename(&self.app.active_title);
+        match self.run_save_file_dialog(frame, &default_name, "Inkbook", &["inkbook"]) {
+            Ok(Some(path)) => {
+                let final_path = ensure_inkbook_extension(path);
+                save_to_path(&mut self.app, &final_path);
             }
-            Err(err) => {
-                self.app.status_message = Some(format!("Read error: {err}"));
-            }
+            Ok(None) => {}
+            Err(err) => self.app.status_message = Some(format!("Save dialog error: {err}")),
         }
     }
 
-    fn import_pdf_path(&mut self, path: &PathBuf) {
-        let title = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("PDF Textbook")
-            .to_owned();
-        let res = (|| -> anyhow::Result<()> {
-            let bytes = std::fs::read(path)?;
-            let provider = Arc::new(HayroPdfProvider::from_bytes(bytes)?);
-            self.app.set_pdf_provider(provider)?;
-            Ok(())
-        })();
-        match res {
-            Ok(()) => {
-                self.app.active_title = title;
-                self.app.active_subtitle = path.display().to_string();
-                self.app.return_to_origin();
-                self.app.status_message = Some(format!("Imported PDF {}", path.display()));
-            }
-            Err(err) => {
-                self.app.status_message = Some(format!("PDF import failed: {err}"));
-            }
-        }
-    }
-
-    fn prompt_save_as(&mut self) {
-        let default_name = format!("{}.inkbook", self.app.active_title);
-        if let Some(mut path) = rfd::FileDialog::new()
-            .set_file_name(&default_name)
-            .add_filter("Inkbook", &["inkbook"])
-            .save_file()
+    fn run_open_file_dialog(
+        &self,
+        frame: &eframe::Frame,
+        filter_name: &str,
+        extensions: &[&str],
+    ) -> anyhow::Result<Option<PathBuf>> {
+        #[cfg(target_os = "linux")]
         {
-            if path.extension().is_none() {
-                path.set_extension("inkbook");
+            if !linux_portal_available()
+                && let Some(res) = kdialog_pick_file(filter_name, extensions)
+            {
+                return res;
             }
-            self.save_to_path(&path);
+            if let Some(ref rt) = self.dialog_rt {
+                let dialog = rfd::AsyncFileDialog::new()
+                    .set_parent(frame)
+                    .add_filter(filter_name, extensions);
+                return Ok(rt
+                    .block_on(dialog.pick_file())
+                    .map(|f| f.path().to_path_buf()));
+            }
+            anyhow::bail!("no native file dialog backend available (XDG portal / kdialog)");
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(rfd::FileDialog::new()
+                .set_parent(frame)
+                .add_filter(filter_name, extensions)
+                .pick_file())
         }
     }
 
-    fn save_to_path(&mut self, path: &PathBuf) {
-        match self.app.save_inkbook_bytes() {
-            Ok(bytes) => {
-                if let Err(err) = std::fs::write(path, bytes) {
-                    self.app.status_message = Some(format!("Save write error: {err}"));
-                } else {
-                    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                        self.app.active_title = stem.to_owned();
-                    }
-                    self.app.active_subtitle = path.display().to_string();
-                    self.app.active_file_path = Some(path.clone());
-                    self.app.status_message = Some(format!("Saved {}", path.display()));
-                }
+    fn run_pick_folder_dialog(&self, frame: &eframe::Frame) -> anyhow::Result<Option<PathBuf>> {
+        #[cfg(target_os = "linux")]
+        {
+            if !linux_portal_available()
+                && let Some(res) = kdialog_pick_folder()
+            {
+                return res;
             }
-            Err(err) => {
-                self.app.status_message = Some(format!("Serialization error: {err}"));
+            if let Some(ref rt) = self.dialog_rt {
+                let dialog = rfd::AsyncFileDialog::new().set_parent(frame);
+                return Ok(rt
+                    .block_on(dialog.pick_folder())
+                    .map(|f| f.path().to_path_buf()));
             }
+            anyhow::bail!("no native folder dialog backend available (XDG portal / kdialog)");
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(rfd::FileDialog::new().set_parent(frame).pick_folder())
         }
     }
+
+    fn run_save_file_dialog(
+        &self,
+        frame: &eframe::Frame,
+        default_name: &str,
+        filter_name: &str,
+        extensions: &[&str],
+    ) -> anyhow::Result<Option<PathBuf>> {
+        #[cfg(target_os = "linux")]
+        {
+            if !linux_portal_available()
+                && let Some(res) = kdialog_save_file(default_name, filter_name, extensions)
+            {
+                return res;
+            }
+            if let Some(ref rt) = self.dialog_rt {
+                let dialog = rfd::AsyncFileDialog::new()
+                    .set_parent(frame)
+                    .set_file_name(default_name)
+                    .add_filter(filter_name, extensions);
+                return Ok(rt
+                    .block_on(dialog.save_file())
+                    .map(|f| f.path().to_path_buf()));
+            }
+            anyhow::bail!("no native save dialog backend available (XDG portal / kdialog)");
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Ok(rfd::FileDialog::new()
+                .set_parent(frame)
+                .set_file_name(default_name)
+                .add_filter(filter_name, extensions)
+                .save_file())
+        }
+    }
+}
+
+fn sanitize_default_filename(title: &str) -> String {
+    let cleaned: String = title
+        .trim()
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '\0' => '-',
+            c if c.is_control() => '-',
+            other => other,
+        })
+        .collect();
+    let trimmed = cleaned.trim_matches('.').trim();
+    let base = if trimmed.is_empty() {
+        "document"
+    } else {
+        trimmed
+    };
+    if base.ends_with(".inkbook") {
+        base.to_owned()
+    } else {
+        format!("{base}.inkbook")
+    }
+}
+
+fn ensure_inkbook_extension(mut path: PathBuf) -> PathBuf {
+    if path.extension().is_none() {
+        path.set_extension("inkbook");
+    }
+    path
+}
+
+fn open_path(app: &mut RnoteApp, path: &std::path::Path) {
+    let title = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("Document")
+        .to_owned();
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("inkbook");
+    if ext.eq_ignore_ascii_case("pdf") {
+        import_pdf_path(app, path);
+        return;
+    }
+    match std::fs::read(path) {
+        Ok(bytes) => {
+            if let Err(err) =
+                app.load_document_from_bytes(title, Some(path.to_path_buf()), ext, &bytes)
+            {
+                app.status_message = Some(format!("Failed to open file: {err}"));
+            } else {
+                app.status_message = Some(format!("Opened {}", path.display()));
+            }
+        }
+        Err(err) => {
+            app.status_message = Some(format!("Read error: {err}"));
+        }
+    }
+}
+
+fn import_pdf_path(app: &mut RnoteApp, path: &std::path::Path) {
+    let title = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("PDF Textbook")
+        .to_owned();
+    let res = (|| -> anyhow::Result<()> {
+        let bytes = std::fs::read(path)?;
+        let provider = Arc::new(HayroPdfProvider::from_bytes(bytes)?);
+        app.set_pdf_provider(provider)?;
+        Ok(())
+    })();
+    match res {
+        Ok(()) => {
+            app.active_title = title;
+            app.active_subtitle = path.display().to_string();
+            app.return_to_origin();
+            app.status_message = Some(format!("Imported PDF {}", path.display()));
+        }
+        Err(err) => {
+            app.status_message = Some(format!("PDF import failed: {err}"));
+        }
+    }
+}
+
+fn save_to_path(app: &mut RnoteApp, path: &std::path::Path) {
+    match app.save_inkbook_bytes() {
+        Ok(bytes) => {
+            if let Err(err) = std::fs::write(path, bytes) {
+                app.status_message = Some(format!("Save write error: {err}"));
+            } else {
+                if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                    app.active_title = stem.to_owned();
+                }
+                app.active_subtitle = path.display().to_string();
+                app.active_file_path = Some(path.to_path_buf());
+                app.status_message = Some(format!("Saved {}", path.display()));
+            }
+        }
+        Err(err) => {
+            app.status_message = Some(format!("Serialization error: {err}"));
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_portal_available() -> bool {
+    std::process::Command::new("dbus-send")
+        .args([
+            "--session",
+            "--dest=org.freedesktop.DBus",
+            "--type=method_call",
+            "--print-reply=literal",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus.NameHasOwner",
+            "string:org.freedesktop.portal.Desktop",
+        ])
+        .output()
+        .is_ok_and(|out| {
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains("true")
+        })
+}
+
+#[cfg(target_os = "linux")]
+fn run_kdialog(args: &[String]) -> Option<anyhow::Result<Option<PathBuf>>> {
+    let out = match std::process::Command::new("kdialog").args(args).output() {
+        Ok(out) => out,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(err) => return Some(Err(err.into())),
+    };
+    if !out.status.success() {
+        return Some(Ok(None));
+    }
+    let selected = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    if selected.is_empty() {
+        Some(Ok(None))
+    } else {
+        Some(Ok(Some(PathBuf::from(selected))))
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn format_kdialog_filter(filter_name: &str, extensions: &[&str]) -> String {
+    let patterns: Vec<String> = extensions.iter().map(|ext| format!("*.{ext}")).collect();
+    format!("{filter_name} ({})", patterns.join(" "))
+}
+
+#[cfg(target_os = "linux")]
+fn kdialog_pick_file(
+    filter_name: &str,
+    extensions: &[&str],
+) -> Option<anyhow::Result<Option<PathBuf>>> {
+    run_kdialog(&[
+        "--getopenfilename".to_owned(),
+        String::new(),
+        format_kdialog_filter(filter_name, extensions),
+    ])
+}
+
+#[cfg(target_os = "linux")]
+fn kdialog_save_file(
+    default_name: &str,
+    filter_name: &str,
+    extensions: &[&str],
+) -> Option<anyhow::Result<Option<PathBuf>>> {
+    run_kdialog(&[
+        "--getsavefilename".to_owned(),
+        default_name.to_owned(),
+        format_kdialog_filter(filter_name, extensions),
+    ])
+}
+
+#[cfg(target_os = "linux")]
+fn kdialog_pick_folder() -> Option<anyhow::Result<Option<PathBuf>>> {
+    run_kdialog(&["--getexistingdirectory".to_owned(), String::new()])
 }
 
 impl eframe::App for DesktopShell {
@@ -280,10 +486,10 @@ impl eframe::App for DesktopShell {
         let _ = (ctx, raw_input);
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         self.app.ui(ctx);
         for req in self.app.take_file_requests() {
-            self.handle_file_request(req);
+            self.handle_file_request(frame, req);
         }
         let cur_prefs = self.app.snapshot_preferences();
         if cur_prefs != self.last_saved_prefs {
@@ -425,4 +631,157 @@ fn main() -> anyhow::Result<()> {
         Box::new(|cc| Ok(Box::new(DesktopShell::new(cc, app)))),
     )
     .map_err(|err| anyhow::anyhow!("eframe error: {err}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ink_core::{BrushPreset, Color, Stroke, StrokePoint};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    struct TempDirGuard(PathBuf);
+
+    impl TempDirGuard {
+        fn new(prefix: &str) -> Self {
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            let dir = std::env::temp_dir().join(format!("{prefix}-{}-{nanos}", std::process::id()));
+            std::fs::create_dir_all(&dir).expect("create temp test dir");
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn sanitize_default_filename_and_extension_work() {
+        assert_eq!(
+            sanitize_default_filename("Math / Notes: 1"),
+            "Math - Notes- 1.inkbook"
+        );
+        assert_eq!(sanitize_default_filename("   ...  "), "document.inkbook");
+        assert_eq!(
+            sanitize_default_filename("lecture.inkbook"),
+            "lecture.inkbook"
+        );
+        assert_eq!(
+            ensure_inkbook_extension(PathBuf::from("/tmp/notes")),
+            PathBuf::from("/tmp/notes.inkbook")
+        );
+        assert_eq!(
+            ensure_inkbook_extension(PathBuf::from("/tmp/notes.inkbook")),
+            PathBuf::from("/tmp/notes.inkbook")
+        );
+    }
+
+    #[test]
+    fn save_and_reopen_inkbook_file_round_trip() {
+        let tmp = TempDirGuard::new("rnote-egui-save-open");
+        let target = ensure_inkbook_extension(tmp.0.join("geometry_notes"));
+
+        let mut app = RnoteApp::new();
+        app.document.add_stroke(Stroke::new(
+            vec![
+                StrokePoint::new(10.0, 20.0, 0.7, 0.0),
+                StrokePoint::new(110.0, 120.0, 0.8, 0.02),
+            ],
+            Color::BLACK,
+            2.5,
+            BrushPreset::Fineliner,
+        ));
+        save_to_path(&mut app, &target);
+        assert!(target.exists(), "saved .inkbook file should exist on disk");
+        assert_eq!(app.active_file_path.as_ref(), Some(&target));
+        assert_eq!(app.active_title, "geometry_notes");
+        assert!(
+            app.status_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("Saved ")),
+            "expected Saved status, got {:?}",
+            app.status_message
+        );
+
+        let mut reopened = RnoteApp::new();
+        open_path(&mut reopened, &target);
+        assert_eq!(reopened.document.stroke_count(), 1);
+        assert_eq!(reopened.active_file_path.as_ref(), Some(&target));
+        assert!(
+            reopened
+                .status_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("Opened ")),
+            "expected Opened status, got {:?}",
+            reopened.status_message
+        );
+    }
+
+    #[test]
+    fn open_rnote_fixture_and_report_errors_gracefully() {
+        let tmp = TempDirGuard::new("rnote-egui-rnote-err");
+        let rnote_path = tmp.0.join("fixture.rnote");
+        let fixture = include_bytes!("../../../tests/fixtures/v0-15-0-test.rnote");
+        std::fs::write(&rnote_path, fixture).expect("write fixture");
+
+        let mut app = RnoteApp::new();
+        open_path(&mut app, &rnote_path);
+        assert!(app.document.stroke_count() >= 400);
+        assert!(
+            app.status_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("Opened "))
+        );
+
+        let missing = tmp.0.join("missing.inkbook");
+        open_path(&mut app, &missing);
+        assert!(
+            app.status_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("Read error: "))
+        );
+
+        let corrupt = tmp.0.join("corrupt.inkbook");
+        std::fs::write(&corrupt, b"not-a-valid-inkbook").expect("write corrupt");
+        open_path(&mut app, &corrupt);
+        assert!(
+            app.status_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("Failed to open file: "))
+        );
+    }
+
+    #[test]
+    fn import_pdf_path_handles_valid_and_invalid_files() {
+        let tmp = TempDirGuard::new("rnote-egui-pdf");
+        let bad_pdf = tmp.0.join("bad.pdf");
+        std::fs::write(&bad_pdf, b"%PDF-broken").expect("write bad pdf");
+
+        let mut app = RnoteApp::new();
+        import_pdf_path(&mut app, &bad_pdf);
+        assert!(
+            app.status_message
+                .as_deref()
+                .is_some_and(|m| m.starts_with("PDF import failed: "))
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn dialog_tokio_runtime_and_kdialog_filter_construct_cleanly() {
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("multi-thread Tokio runtime for XDG Portal dialogs should build");
+        let sum = rt.block_on(async { 2 + 2 });
+        assert_eq!(sum, 4);
+        assert_eq!(
+            format_kdialog_filter("Notebooks & PDFs", &["inkbook", "rnote", "pdf"]),
+            "Notebooks & PDFs (*.inkbook *.rnote *.pdf)"
+        );
+    }
 }

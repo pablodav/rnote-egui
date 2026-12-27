@@ -7,6 +7,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Coordinate System & Grid Shapes (`ink-core`, `ink-ui`):**
+  - Added 4 upstream Rnote Shaper shapes to `ShapeKind`, `ShapeToolMode`, and the Shaper sidebar: `CoordSystem2D` (2D four-quadrant X-Y cross), `QuadrantCoordSystem2D` (1st-quadrant 2D L-axes), `CoordSystem3D` (3D X-Y-Z axes), and `Grid` (uniform table grid).
+  - Replaced single-polyline shape assumptions with `ShapeKind::to_polylines()` so multi-axis shapes tessellate cleanly via disjoint `lyon` subpaths without diagonal bridging artifacts and hit-test / lasso-enclose without phantom diagonals.
+  - Bundled the 4 corresponding normalized Rnote symbolic SVG icons (`shapebuilder-coordsystem2d-symbolic`, `shapebuilder-quadrantcoordsystem2d-symbolic`, `shapebuilder-coordsystem3d-symbolic`, `shapebuilder-grid-symbolic`), normalized all 8 `shapebuilder-*` SVG icons to white for crisp light/dark theme tinting, and added Spanish `.po`/runtime translations.
+- **Desktop File Dialog QA Coverage (`apps/desktop`):**
+  - Added 5 automated desktop tests covering `.inkbook` save/reopen round-trips, `.rnote` v0.15 fixture opening, missing/corrupt file error handling, invalid PDF error handling, filename/extension sanitization, and Linux dialog backend setup.
+
+### Changed
+- **Default Light-Paper Grid Color (`ink-core`, `ink-ui`):** Updated `Color::DEFAULT_GRID_LIGHT` (used by `PaperConfig::default()` and `toggle_dark_mode()` light-mode reset) to `RGBA(149, 149, 149, 140)`.
+
+### Fixed
+- **Desktop Save & Open Dialogs on Linux Wayland / KDE (`apps/desktop`):**
+  - Enabled a multi-threaded `tokio` runtime in `DesktopShell` (`target_os = "linux"`) for `rfd::AsyncFileDialog` (`ashpd` / `xdg-portal`) and passed `.set_parent(frame)` so Open/Save/Import dialogs actually launch under XDG Desktop Portal instead of failing silently when no Tokio reactor is active.
+  - Added `kdialog` fallback when no XDG Desktop Portal service is registered (avoiding missing `zenity` failures on KDE systems), plus filename sanitization and automatic `.inkbook` extension handling.
 - **Libadwaita `PreferencesGroup` & `ActionRow` Sidebar Redesign (`ink-core`, `ink-ui`):**
   - Bundled 10 additional normalized upstream Rnote symbolic SVG icons (`workspacebrowser-symbolic`, `settings-symbolic`, `workspacelistentryicon-folder-symbolic`, `workspacelistentryicon-document-symbolic`, `restore-symbolic`, `stylus-button-primary-symbolic`, `stylus-button-secondary-symbolic`, `mouse-button-secondary-symbolic`, `touch-two-finger-long-press-symbolic`, `keyboard-ctrl-space-shortcut-symbolic` — 49 total SVGs).
   - Expanded left sidebar to `296px` with Libadwaita-style `[Workspace | Settings]` icon+label segmented tabs, rounded `PreferencesGroup` cards with crisp hairline dividers, flush-right `ActionRow` dropdowns (`Language`, `Format`, `Document Layout`, `Pattern`, `Secondary Button`), animated blue Libadwaita toggle switches (`Right-handed Tools`, `Touch Drawing`, `Block Pinch Zoom`, `Show Format Borders`, `Origin Indicator`), interactive `Format Border Color` / `Background Color` / `Pattern Color` swatch pickers, `Pattern Spacing` `[- 32 px +]` stepper, `Page Format` header `Reset Format` (`Icon::Restore` + `PaperConfig::reset_format_defaults`), and `Button Shortcuts` group with `MouseButtonSecondary` icon.

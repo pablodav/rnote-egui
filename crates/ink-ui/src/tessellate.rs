@@ -174,8 +174,8 @@ fn tessellate_shape_world(
     color: egui::Color32,
     fill_color: Option<egui::Color32>,
 ) -> WorldAaMesh {
-    let pts = shape.to_sample_points();
-    if pts.len() < 2 {
+    let polylines = shape.to_polylines();
+    if polylines.is_empty() {
         return WorldAaMesh::default();
     }
 
@@ -185,6 +185,7 @@ fn tessellate_shape_world(
             shape,
             ShapeKind::Rectangle { .. } | ShapeKind::Ellipse { .. }
         )
+        && let Some(pts) = polylines.first()
         && pts.len() >= 3
     {
         let mut fill_builder = Path::builder();
@@ -195,16 +196,26 @@ fn tessellate_shape_world(
         fill_builder.close();
         let mut mesh = fill_lyon_path(&fill_builder.build(), fill);
         let mut aa_offsets = vec![egui::Vec2::ZERO; mesh.vertices.len()];
-        append_polygon_aa_skirt(&pts, fill, 0.75, &mut mesh, &mut aa_offsets);
+        append_polygon_aa_skirt(pts, fill, 0.75, &mut mesh, &mut aa_offsets);
         combined.append(WorldAaMesh { mesh, aa_offsets });
     }
 
     let mut builder = Path::builder();
-    builder.begin(point(pts[0].x as f32, pts[0].y as f32));
-    for pt in pts.iter().skip(1) {
-        builder.line_to(point(pt.x as f32, pt.y as f32));
+    let mut has_subpath = false;
+    for pts in &polylines {
+        if pts.len() < 2 {
+            continue;
+        }
+        has_subpath = true;
+        builder.begin(point(pts[0].x as f32, pts[0].y as f32));
+        for pt in pts.iter().skip(1) {
+            builder.line_to(point(pt.x as f32, pt.y as f32));
+        }
+        builder.end(false);
     }
-    builder.end(false);
+    if !has_subpath {
+        return combined;
+    }
     let outline = stroke_lyon_path(&builder.build(), width.max(0.5), color);
     let aa_offsets = vec![egui::Vec2::ZERO; outline.vertices.len()];
     combined.append(WorldAaMesh {
@@ -528,6 +539,22 @@ mod tests {
             ShapeKind::Arrow {
                 start: Point::new(0.0, 0.0),
                 end: Point::new(50.0, 0.0),
+            },
+            ShapeKind::CoordSystem2D {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(60.0, 60.0),
+            },
+            ShapeKind::QuadrantCoordSystem2D {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(60.0, 60.0),
+            },
+            ShapeKind::CoordSystem3D {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(60.0, 60.0),
+            },
+            ShapeKind::Grid {
+                p0: Point::new(0.0, 0.0),
+                p1: Point::new(64.0, 64.0),
             },
         ] {
             let s = Stroke::new_shape(shape, Color::BLUE, 3.0);

@@ -128,7 +128,7 @@ fn screenshot_01_light_square_grid_ink() {
     app.document = import_rnote_bytes(fixture).expect("v0.15 fixture imports");
     app.document.paper.layout = DocumentLayout::a4_vertical();
     app.document.paper.grid_style = GridStyle::Dots;
-    app.document.paper.grid_color = Color::new(0.76, 0.82, 0.90, 0.65);
+    app.document.paper.grid_color = Color::DEFAULT_GRID_LIGHT;
     setup_rnote_tabs(&mut app, "overview", "~/notes/rnote-egui");
     app.transform.zoom = 0.85;
     app.transform.offset = egui::vec2(175.0, 92.0);
@@ -241,6 +241,7 @@ fn screenshot_04_isometric_a4_lasso_selection() {
     app.sidebar_open = true;
     app.document.paper.grid_style = GridStyle::IsometricGrid;
     app.document.paper.layout = DocumentLayout::a4_vertical();
+    app.input.active_tool = ActiveTool::Shape(ink_ui::input::ShapeToolMode::CoordSystem2D);
     setup_rnote_tabs(&mut app, "document_settings", "~/notes/geometry");
     app.transform.zoom = 0.80;
     app.transform.offset = egui::vec2(345.0, 92.0);
@@ -253,6 +254,14 @@ fn screenshot_04_isometric_a4_lasso_selection() {
         Color::new(0.45, 0.75, 0.98, 1.0),
         Some(Color::new(0.20, 0.50, 0.85, 0.22)),
         4.0,
+    ));
+    app.document.add_stroke(Stroke::new_shape(
+        ShapeKind::CoordSystem2D {
+            p0: Point::new(470.0, 160.0),
+            p1: Point::new(630.0, 320.0),
+        },
+        Color::new(0.95, 0.96, 0.98, 1.0),
+        3.0,
     ));
     app.document.add_stroke(Stroke::new_text(
         Point::new(175.0, 240.0),
