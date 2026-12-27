@@ -44,6 +44,16 @@ pub enum ActiveTool {
     Tools(ToolMode),
 }
 
+/// Physical tool end of a hardware stylus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StylusToolKind {
+    /// Primary pen/brush nib.
+    #[default]
+    Pen,
+    /// Dedicated eraser end of a two-ended stylus.
+    Eraser,
+}
+
 /// Lifecycle phase of a hardware stylus sample (Apple Pencil / tablet pen).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -129,18 +139,43 @@ pub struct TouchPanZoom {
     pub anchor_y: f32,
 }
 
-/// Thread-safe event buffer connecting Swift/Obj-C `UITouch` callbacks to `RnoteApp::update`.
+/// Hardware stylus event carrying sample geometry, tool end, and barrel-button state.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StylusEnvelope {
+    /// Position, pressure, tilt, and phase sample.
+    pub sample: StylusSample,
+    /// Primary nib vs dedicated hardware eraser end.
+    pub tool_kind: StylusToolKind,
+    /// Whether the primary stylus barrel button is currently pressed.
+    pub barrel_button: bool,
+}
+
+/// Thread-safe event buffer connecting Swift/Obj-C `UITouch`, Android, and Wayland tablet callbacks to `RnoteApp::update`.
 #[derive(Debug, Default, Clone)]
 pub struct StylusEventQueue {
-    stylus: Arc<Mutex<Vec<StylusSample>>>,
+    stylus: Arc<Mutex<Vec<StylusEnvelope>>>,
     pan_zoom: Arc<Mutex<Vec<TouchPanZoom>>>,
 }
 
 impl StylusEventQueue {
-    /// Pushes a coalesced stylus sample into the queue.
+    /// Pushes a coalesced stylus sample into the queue using default pen nib metadata.
     pub fn push_stylus(&self, sample: StylusSample) {
+        self.push_stylus_with_meta(sample, StylusToolKind::Pen, false);
+    }
+
+    /// Pushes a stylus sample along with hardware tool end (`Pen` vs `Eraser`) and barrel-button state.
+    pub fn push_stylus_with_meta(
+        &self,
+        sample: StylusSample,
+        tool_kind: StylusToolKind,
+        barrel_button: bool,
+    ) {
         if let Ok(mut guard) = self.stylus.lock() {
-            guard.push(sample);
+            guard.push(StylusEnvelope {
+                sample,
+                tool_kind,
+                barrel_button,
+            });
         }
     }
 
@@ -172,6 +207,15 @@ impl StylusEventQueue {
     /// Drains all pending stylus samples in arrival order.
     #[must_use]
     pub fn drain_stylus(&self) -> Vec<StylusSample> {
+        self.drain_stylus_envelopes()
+            .into_iter()
+            .map(|e| e.sample)
+            .collect()
+    }
+
+    /// Drains all pending stylus samples together with hardware tool & barrel metadata.
+    #[must_use]
+    pub fn drain_stylus_envelopes(&self) -> Vec<StylusEnvelope> {
         if let Ok(mut guard) = self.stylus.lock() {
             std::mem::take(&mut *guard)
         } else {
@@ -206,6 +250,8 @@ pub enum PointerSource {
 pub enum RoutedAction {
     /// Route to active ink/editing tool.
     Tool,
+    /// Route to touch canvas panning without zooming.
+    Pan,
     /// Route to two-finger canvas pan/zoom.
     PanZoom,
     /// Suppress stray palm touch.
@@ -221,7 +267,7 @@ pub struct InputState {
     pub stylus_active: bool,
     /// Whether single-finger touch draws ink (when stylus is inactive).
     pub touch_drawing: bool,
-    /// Whether two-finger pinch/zoom gestures are blocked.
+    /// Whether two-finger pinch/zoom gestures are blocked (pan still permitted).
     pub block_pinch_zoom: bool,
 }
 
@@ -234,10 +280,18 @@ impl InputState {
             PointerSource::Touch => {
                 if self.stylus_active {
                     RoutedAction::IgnoredPalm
-                } else if touch_count >= 2 && !self.block_pinch_zoom {
-                    RoutedAction::PanZoom
-                } else if touch_count == 1 && self.touch_drawing {
-                    RoutedAction::Tool
+                } else if touch_count >= 2 {
+                    if self.block_pinch_zoom {
+                        RoutedAction::Pan
+                    } else {
+                        RoutedAction::PanZoom
+                    }
+                } else if touch_count == 1 {
+                    if self.touch_drawing {
+                        RoutedAction::Tool
+                    } else {
+                        RoutedAction::Pan
+                    }
                 } else {
                     RoutedAction::IgnoredPalm
                 }
@@ -302,7 +356,7 @@ mod tests {
         let mut state = InputState::default();
         assert_eq!(
             state.route_pointer(PointerSource::Touch, 1),
-            RoutedAction::IgnoredPalm
+            RoutedAction::Pan
         );
         state.touch_drawing = true;
         assert_eq!(
@@ -315,10 +369,14 @@ mod tests {
             RoutedAction::IgnoredPalm
         );
         state.stylus_active = false;
+        assert_eq!(
+            state.route_pointer(PointerSource::Touch, 2),
+            RoutedAction::PanZoom
+        );
         state.block_pinch_zoom = true;
         assert_eq!(
             state.route_pointer(PointerSource::Touch, 2),
-            RoutedAction::IgnoredPalm
+            RoutedAction::Pan
         );
     }
 }

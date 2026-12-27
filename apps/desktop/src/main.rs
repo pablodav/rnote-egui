@@ -1,16 +1,42 @@
 //! Desktop entry point for `rnote-egui` using `eframe` + `wgpu` and pure-Rust `hayro` PDF rendering.
 
+#[cfg(target_os = "linux")]
+mod wayland_tablet;
+
 use eframe::egui;
 use ink_core::{HayroPdfProvider, import_rnote_bytes, load_inkbook};
+use ink_ui::input::{StylusPhase, StylusSample};
 use ink_ui::{FileDialogRequest, RnoteApp};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 struct DesktopShell {
     app: RnoteApp,
+    #[cfg(target_os = "linux")]
+    tablet: Option<wayland_tablet::WaylandTabletBridge>,
+    #[cfg(target_os = "linux")]
+    tablet_stroke_on_canvas: bool,
+    #[cfg(target_os = "linux")]
+    tablet_ui_button_down: bool,
 }
 
 impl DesktopShell {
+    fn new(cc: &eframe::CreationContext<'_>, app: RnoteApp) -> Self {
+        #[cfg(target_os = "linux")]
+        let tablet = wayland_tablet::WaylandTabletBridge::try_start(cc);
+        #[cfg(not(target_os = "linux"))]
+        let _ = cc;
+        Self {
+            app,
+            #[cfg(target_os = "linux")]
+            tablet,
+            #[cfg(target_os = "linux")]
+            tablet_stroke_on_canvas: false,
+            #[cfg(target_os = "linux")]
+            tablet_ui_button_down: false,
+        }
+    }
+
     fn handle_file_request(&mut self, req: FileDialogRequest) {
         match req {
             FileDialogRequest::OpenDocument => {
@@ -145,6 +171,112 @@ impl DesktopShell {
 }
 
 impl eframe::App for DesktopShell {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        #[cfg(target_os = "linux")]
+        if let Some(ref tablet) = self.tablet {
+            for ev in tablet.drain_events() {
+                let pos = egui::pos2(ev.x, ev.y);
+                match ev.phase {
+                    Some(StylusPhase::Began) => {
+                        let canvas_hit =
+                            self.app.is_canvas_hit(ctx, pos) && !ctx.memory(|m| m.any_popup_open());
+                        if canvas_hit {
+                            self.tablet_stroke_on_canvas = true;
+                            self.app.ios_queue.push_stylus_with_meta(
+                                StylusSample {
+                                    phase: StylusPhase::Began,
+                                    x: ev.x,
+                                    y: ev.y,
+                                    pressure: ev.pressure,
+                                    tilt_x: ev.tilt_x,
+                                    tilt_y: ev.tilt_y,
+                                    timestamp_s: ev.timestamp_s,
+                                },
+                                ev.tool_kind,
+                                ev.barrel_button,
+                            );
+                        } else {
+                            self.tablet_stroke_on_canvas = false;
+                            self.tablet_ui_button_down = true;
+                            raw_input.events.push(egui::Event::PointerMoved(pos));
+                            raw_input.events.push(egui::Event::PointerButton {
+                                pos,
+                                button: if ev.barrel_button {
+                                    egui::PointerButton::Secondary
+                                } else {
+                                    egui::PointerButton::Primary
+                                },
+                                pressed: true,
+                                modifiers: raw_input.modifiers,
+                            });
+                        }
+                    }
+                    Some(StylusPhase::Moved) => {
+                        if self.tablet_stroke_on_canvas {
+                            self.app.ios_queue.push_stylus_with_meta(
+                                StylusSample {
+                                    phase: StylusPhase::Moved,
+                                    x: ev.x,
+                                    y: ev.y,
+                                    pressure: ev.pressure,
+                                    tilt_x: ev.tilt_x,
+                                    tilt_y: ev.tilt_y,
+                                    timestamp_s: ev.timestamp_s,
+                                },
+                                ev.tool_kind,
+                                ev.barrel_button,
+                            );
+                        } else {
+                            raw_input.events.push(egui::Event::PointerMoved(pos));
+                        }
+                    }
+                    Some(StylusPhase::Ended | StylusPhase::Cancelled) => {
+                        let phase = ev.phase.unwrap_or(StylusPhase::Ended);
+                        if self.tablet_stroke_on_canvas {
+                            self.tablet_stroke_on_canvas = false;
+                            self.app.ios_queue.push_stylus_with_meta(
+                                StylusSample {
+                                    phase,
+                                    x: ev.x,
+                                    y: ev.y,
+                                    pressure: ev.pressure,
+                                    tilt_x: ev.tilt_x,
+                                    tilt_y: ev.tilt_y,
+                                    timestamp_s: ev.timestamp_s,
+                                },
+                                ev.tool_kind,
+                                ev.barrel_button,
+                            );
+                        } else if self.tablet_ui_button_down {
+                            self.tablet_ui_button_down = false;
+                            raw_input.events.push(egui::Event::PointerMoved(pos));
+                            raw_input.events.push(egui::Event::PointerButton {
+                                pos,
+                                button: if ev.barrel_button {
+                                    egui::PointerButton::Secondary
+                                } else {
+                                    egui::PointerButton::Primary
+                                },
+                                pressed: false,
+                                modifiers: raw_input.modifiers,
+                            });
+                        }
+                    }
+                    None => {
+                        if ev.in_proximity && !self.tablet_stroke_on_canvas {
+                            raw_input.events.push(egui::Event::PointerMoved(pos));
+                        } else if !ev.in_proximity && self.tablet_ui_button_down {
+                            self.tablet_ui_button_down = false;
+                            raw_input.events.push(egui::Event::PointerGone);
+                        }
+                    }
+                }
+            }
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = (ctx, raw_input);
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.app.ui(ctx);
         for req in self.app.take_file_requests() {
@@ -201,11 +333,10 @@ fn main() -> anyhow::Result<()> {
         ..Default::default()
     };
 
-    let shell = DesktopShell { app };
     eframe::run_native(
         "rnote-egui",
         native_options,
-        Box::new(|_cc| Ok(Box::new(shell))),
+        Box::new(|cc| Ok(Box::new(DesktopShell::new(cc, app)))),
     )
     .map_err(|err| anyhow::anyhow!("eframe error: {err}"))
 }

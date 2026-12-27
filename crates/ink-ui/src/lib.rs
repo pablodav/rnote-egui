@@ -20,11 +20,12 @@ use ink_core::{
     import_rnote_bytes, load_inkbook, save_inkbook,
 };
 use input::{
-    ActiveTool, PointerSource, RoutedAction, ShapeToolMode, StylusEventQueue, StylusPhase,
-    StylusSample, ToolMode,
+    ActiveTool, PointerSource, RoutedAction, ShapeToolMode, StylusEnvelope, StylusEventQueue,
+    StylusPhase, StylusToolKind, ToolMode,
 };
 use kurbo::{Point, Rect};
 use pdf_cache::PdfTextureCache;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tessellate::{StrokeMeshCache, tessellate_stroke};
@@ -157,8 +158,20 @@ pub struct RnoteApp {
     dragging_selection: bool,
     /// Accumulated translation delta during an active selection drag (for single undo entry).
     selection_drag_total: (f64, f64),
-    /// Shared queue for 240Hz Apple Pencil / Android stylus & multi-touch events.
+    /// Shared queue for Apple Pencil, Android stylus, Wayland tablet & multi-touch events.
     pub ios_queue: StylusEventQueue,
+    /// Last rendered central canvas viewport rect in screen points.
+    last_canvas_rect: egui::Rect,
+    /// Whether the active hardware stylus stroke started over the canvas (vs. UI chrome/popup).
+    stylus_canvas_stroke_active: bool,
+    /// Previous stylus screen position for barrel-pan / selection-drag deltas.
+    stylus_prev_screen_pos: Option<egui::Pos2>,
+    /// Currently down touchscreen finger IDs (`Event::Touch`).
+    active_touches: BTreeMap<egui::TouchId, egui::Pos2>,
+    /// Whether an uncommitted canvas stroke/shape/lasso was initiated by touch.
+    active_stroke_from_touch: bool,
+    /// Blocks 1-finger drawing after multi-touch or palm rejection until all fingers lift.
+    suppress_touch_draw_until_all_up: bool,
     /// Active inline Typewriter edit state: `(world_anchor, draft_text, optional_existing_key)`.
     active_text_editor: Option<(Point, String, Option<StrokeKey>)>,
     /// Active laser pointer trail `(world_pos, app_time_s)`.
@@ -242,6 +255,12 @@ impl RnoteApp {
             dragging_selection: false,
             selection_drag_total: (0.0, 0.0),
             ios_queue: StylusEventQueue::default(),
+            last_canvas_rect: egui::Rect::NOTHING,
+            stylus_canvas_stroke_active: false,
+            stylus_prev_screen_pos: None,
+            active_touches: BTreeMap::new(),
+            active_stroke_from_touch: false,
+            suppress_touch_draw_until_all_up: false,
             active_text_editor: None,
             laser_trail: Vec::new(),
             vertical_space_drag: None,
@@ -577,6 +596,21 @@ impl RnoteApp {
         }
     }
 
+    /// Returns the most recent central canvas rect (excluding HeaderBar, Tabs, and Left Sidebar).
+    #[must_use]
+    pub fn last_canvas_rect(&self) -> egui::Rect {
+        self.last_canvas_rect
+    }
+
+    /// Returns true if a screen point belongs to the bare drawing canvas rather than sidebars or floating overlays.
+    #[must_use]
+    pub fn is_canvas_hit(&self, ctx: &egui::Context, pos: egui::Pos2) -> bool {
+        let overlay = ctx
+            .layer_id_at(pos)
+            .is_some_and(|id| id.order != egui::Order::Background);
+        !overlay && self.last_canvas_rect.is_positive() && self.last_canvas_rect.contains(pos)
+    }
+
     /// Renders the Rnote-faithful UI and handles canvas input inside an [`egui::Context`].
     pub fn ui(&mut self, ctx: &egui::Context) {
         if !self.loaders_installed {
@@ -584,7 +618,6 @@ impl RnoteApp {
             self.loaders_installed = true;
         }
         theme::apply_theme(ctx, self.dark_mode);
-        self.drain_ios_events();
         self.handle_shortcuts(ctx);
 
         let _header_bottom = toolbar::draw_headerbar(self, ctx);
@@ -609,6 +642,7 @@ impl RnoteApp {
             .show(ctx, |ui| {
                 let rect = ui.available_rect_before_wrap();
                 canvas_rect = rect;
+                self.last_canvas_rect = rect;
                 let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
                 let painter = ui.painter_at(rect);
 
@@ -637,6 +671,7 @@ impl RnoteApp {
                     draw_origin_indicator(&painter, &self.transform, &self.document.paper);
                 }
                 self.draw_pdf_pages(ctx, &painter, rect);
+                self.drain_stylus_and_touch_events(ctx, rect);
                 self.handle_canvas_pointer(ui, &response);
                 self.draw_strokes(&painter, rect);
                 self.draw_overlays(&painter, ctx.input(|i| i.time));
@@ -666,9 +701,10 @@ impl RnoteApp {
         }
     }
 
-    fn drain_ios_events(&mut self) {
+    fn drain_stylus_and_touch_events(&mut self, ctx: &egui::Context, canvas_rect: egui::Rect) {
         for g in self.ios_queue.drain_pan_zoom() {
             if self.input.route_pointer(PointerSource::Touch, 2) == RoutedAction::PanZoom {
+                self.cancel_in_progress_touch_tool();
                 self.transform.pan_screen(egui::vec2(g.pan_dx, g.pan_dy));
                 if (g.zoom_factor - 1.0).abs() > 1e-4 {
                     self.transform
@@ -677,51 +713,132 @@ impl RnoteApp {
             }
         }
 
-        for sample in self.ios_queue.drain_stylus() {
-            self.apply_stylus_sample(sample);
+        for env in self.ios_queue.drain_stylus_envelopes() {
+            self.apply_stylus_envelope(ctx, canvas_rect, env);
         }
     }
 
-    fn apply_stylus_sample(&mut self, sample: StylusSample) {
-        let world = self
-            .transform
-            .screen_to_world(egui::pos2(sample.x, sample.y));
+    fn cancel_in_progress_touch_tool(&mut self) {
+        if self.active_stroke_from_touch {
+            self.active_stroke = None;
+            self.active_shape_start = None;
+            self.lasso_polygon.clear();
+            self.dragging_selection = false;
+            self.selection_drag_total = (0.0, 0.0);
+            self.vertical_space_drag = None;
+            self.zoom_box_start = None;
+            self.active_stroke_from_touch = false;
+        }
+    }
+
+    fn apply_stylus_envelope(
+        &mut self,
+        ctx: &egui::Context,
+        canvas_rect: egui::Rect,
+        env: StylusEnvelope,
+    ) {
+        let sample = env.sample;
+        let pos = egui::pos2(sample.x, sample.y);
+        let now_s = ctx.input(|i| i.time);
+
         match sample.phase {
             StylusPhase::Began => {
+                let over_overlay = ctx
+                    .layer_id_at(pos)
+                    .is_some_and(|id| id.order != egui::Order::Background);
+                if !canvas_rect.contains(pos) || over_overlay {
+                    self.stylus_canvas_stroke_active = false;
+                    self.input.stylus_active = false;
+                    return;
+                }
                 self.input.stylus_active = true;
-                if self.input.active_tool == ActiveTool::Pen {
-                    let mut stroke = Stroke::new(
-                        Vec::new(),
-                        self.active_color,
-                        self.active_width,
-                        self.active_preset,
-                    );
-                    stroke.push_point(StrokePoint::new(
-                        world.x,
-                        world.y,
-                        sample.pressure,
-                        sample.timestamp_s,
-                    ));
-                    self.active_stroke = Some(stroke);
+                self.stylus_canvas_stroke_active = true;
+                self.stylus_prev_screen_pos = Some(pos);
+                // Any concurrent touch gesture must be cancelled for palm rejection.
+                self.cancel_in_progress_touch_tool();
+
+                if env.tool_kind == StylusToolKind::Eraser
+                    || (env.barrel_button
+                        && self.secondary_button_action == SecondaryButtonAction::Eraser)
+                {
+                    self.erase_at_screen(pos);
+                    return;
+                }
+                if env.barrel_button && self.secondary_button_action == SecondaryButtonAction::Pan {
+                    return;
+                }
+
+                match self.input.active_tool {
+                    ActiveTool::Pen => {
+                        self.start_pen_at(pos, sample.pressure.max(0.05), sample.timestamp_s);
+                    }
+                    ActiveTool::Shape(_) => self.start_shape_at(pos),
+                    ActiveTool::Typewriter => self.open_typewriter_at(pos),
+                    ActiveTool::Eraser => self.erase_at_screen(pos),
+                    ActiveTool::Lasso => self.start_lasso_at(pos),
+                    ActiveTool::Tools(mode) => self.tools_start_at(mode, pos),
                 }
             }
             StylusPhase::Moved => {
-                if let Some(stroke) = &mut self.active_stroke {
-                    stroke.push_point(StrokePoint::new(
-                        world.x,
-                        world.y,
-                        sample.pressure,
-                        sample.timestamp_s,
-                    ));
+                if !self.stylus_canvas_stroke_active {
+                    return;
+                }
+                let prev = self.stylus_prev_screen_pos.replace(pos).unwrap_or(pos);
+                if env.tool_kind == StylusToolKind::Eraser
+                    || (env.barrel_button
+                        && self.secondary_button_action == SecondaryButtonAction::Eraser)
+                {
+                    self.erase_at_screen(pos);
+                    return;
+                }
+                if env.barrel_button && self.secondary_button_action == SecondaryButtonAction::Pan {
+                    self.transform.pan_screen(pos - prev);
+                    return;
+                }
+
+                match self.input.active_tool {
+                    ActiveTool::Pen => {
+                        self.move_pen_at(pos, sample.pressure.max(0.05), sample.timestamp_s);
+                    }
+                    ActiveTool::Shape(mode) => self.move_shape_at(mode, pos),
+                    ActiveTool::Typewriter => {}
+                    ActiveTool::Eraser => self.erase_at_screen(pos),
+                    ActiveTool::Lasso => self.move_lasso_at(pos, pos - prev),
+                    ActiveTool::Tools(mode) => self.tools_move_at(ctx, mode, pos, now_s),
                 }
             }
             StylusPhase::Ended | StylusPhase::Cancelled => {
+                let was_active = self.stylus_canvas_stroke_active;
                 self.input.stylus_active = false;
-                if let Some(stroke) = self.active_stroke.take()
-                    && sample.phase == StylusPhase::Ended
-                    && !stroke.points.is_empty()
+                self.stylus_canvas_stroke_active = false;
+                self.stylus_prev_screen_pos = None;
+                if !was_active {
+                    return;
+                }
+                if sample.phase == StylusPhase::Cancelled {
+                    self.active_stroke = None;
+                    self.active_shape_start = None;
+                    self.lasso_polygon.clear();
+                    self.dragging_selection = false;
+                    self.selection_drag_total = (0.0, 0.0);
+                    self.vertical_space_drag = None;
+                    self.zoom_box_start = None;
+                    return;
+                }
+
+                if env.tool_kind == StylusToolKind::Eraser
+                    || (env.barrel_button
+                        && self.secondary_button_action != SecondaryButtonAction::None)
                 {
-                    self.document.add_stroke(stroke);
+                    return;
+                }
+
+                match self.input.active_tool {
+                    ActiveTool::Pen => self.finish_pen(),
+                    ActiveTool::Shape(_) => self.finish_shape(),
+                    ActiveTool::Typewriter | ActiveTool::Eraser => {}
+                    ActiveTool::Lasso => self.finish_lasso(),
+                    ActiveTool::Tools(mode) => self.tools_end_at(mode, canvas_rect, pos),
                 }
             }
         }
@@ -744,22 +861,110 @@ impl RnoteApp {
     }
 
     fn handle_canvas_pointer(&mut self, ui: &egui::Ui, response: &egui::Response) {
-        let scroll_delta = ui.input(|i| i.raw_scroll_delta.y);
+        let was_touch_active = !self.active_touches.is_empty();
+        let (
+            saw_touch_event,
+            multi_touch,
+            zoom_factor_delta,
+            scroll_delta,
+            hover_pos,
+            middle_down,
+            secondary_down,
+            space_down,
+        ) = ui.input(|i| {
+            let mut saw_touch = false;
+            for ev in &i.events {
+                if let egui::Event::Touch { id, phase, pos, .. } = ev {
+                    saw_touch = true;
+                    match phase {
+                        egui::TouchPhase::Start | egui::TouchPhase::Move => {
+                            self.active_touches.insert(*id, *pos);
+                        }
+                        egui::TouchPhase::End | egui::TouchPhase::Cancel => {
+                            self.active_touches.remove(id);
+                        }
+                    }
+                }
+            }
+            (
+                saw_touch,
+                i.multi_touch(),
+                i.zoom_delta(),
+                i.raw_scroll_delta.y,
+                i.pointer.hover_pos(),
+                i.pointer.middle_down(),
+                i.pointer.secondary_down(),
+                i.key_down(egui::Key::Space),
+            )
+        });
+
+        let effective_touch_count =
+            self.active_touches
+                .len()
+                .max(if multi_touch.is_some() { 2 } else { 0 });
+
         if response.hovered()
             && scroll_delta.abs() > f32::EPSILON
-            && let Some(pointer_pos) = ui.input(|i| i.pointer.hover_pos())
+            && let Some(pointer_pos) = hover_pos
         {
             let zoom_factor = (scroll_delta * 0.002).exp();
             self.transform.zoom_at_screen_pos(pointer_pos, zoom_factor);
+        } else if response.hovered()
+            && multi_touch.is_none()
+            && !self.input.block_pinch_zoom
+            && (zoom_factor_delta - 1.0).abs() > 1e-4
+            && let Some(pointer_pos) = hover_pos
+        {
+            self.transform
+                .zoom_at_screen_pos(pointer_pos, zoom_factor_delta);
         }
 
-        let middle_drag = ui.input(|i| i.pointer.middle_down());
-        if middle_drag && response.dragged() {
+        // Two-or-more finger touch always navigates (pan + pinch zoom) and never paints.
+        if effective_touch_count >= 2 {
+            self.suppress_touch_draw_until_all_up = true;
+            self.cancel_in_progress_touch_tool();
+            let routed = self
+                .input
+                .route_pointer(PointerSource::Touch, effective_touch_count);
+            if let Some(mt) = multi_touch {
+                match routed {
+                    RoutedAction::PanZoom => {
+                        self.transform.pan_screen(mt.translation_delta);
+                        if (mt.zoom_delta - 1.0).abs() > 1e-4 {
+                            self.transform
+                                .zoom_at_screen_pos(mt.center_pos, mt.zoom_delta);
+                        }
+                    }
+                    RoutedAction::Pan => {
+                        self.transform.pan_screen(mt.translation_delta);
+                    }
+                    RoutedAction::IgnoredPalm | RoutedAction::Tool => {}
+                }
+            }
+            return;
+        }
+
+        if self.active_touches.is_empty() && !saw_touch_event {
+            self.suppress_touch_draw_until_all_up = false;
+        }
+
+        // Active hardware stylus suppresses synthetic/touch events on canvas for palm rejection.
+        if self.input.stylus_active {
+            self.cancel_in_progress_touch_tool();
+            return;
+        }
+
+        if middle_down && response.dragged() {
             self.transform.pan_screen(response.drag_delta());
             return;
         }
 
-        if ui.input(|i| i.pointer.secondary_down()) {
+        if space_down && response.dragged_by(egui::PointerButton::Primary) {
+            self.transform.pan_screen(response.drag_delta());
+            return;
+        }
+
+        if secondary_down {
             match self.secondary_button_action {
                 SecondaryButtonAction::None => {}
                 SecondaryButtonAction::Pan => {
@@ -772,19 +977,39 @@ impl RnoteApp {
                     if (response.dragged() || response.clicked())
                         && let Some(pos) = response.interact_pointer_pos()
                     {
-                        let world = self.transform.screen_to_world(pos);
-                        let radius = f64::from(self.eraser_width.max(2.0))
-                            / f64::from(self.transform.zoom.max(0.25));
-                        self.document
-                            .erase_at(world, radius, self.eraser_split_mode);
+                        self.erase_at_screen(pos);
                     }
                     return;
                 }
             }
         }
 
-        if self.input.route_pointer(PointerSource::Mouse, 0) != RoutedAction::Tool {
+        let is_touch = was_touch_active || saw_touch_event;
+        if is_touch {
+            let touch_count = effective_touch_count.max(1);
+            match self.input.route_pointer(PointerSource::Touch, touch_count) {
+                RoutedAction::Pan | RoutedAction::PanZoom => {
+                    self.cancel_in_progress_touch_tool();
+                    if response.dragged_by(egui::PointerButton::Primary) {
+                        self.transform.pan_screen(response.drag_delta());
+                    }
+                    return;
+                }
+                RoutedAction::IgnoredPalm => {
+                    self.cancel_in_progress_touch_tool();
+                    return;
+                }
+                RoutedAction::Tool => {
+                    if self.suppress_touch_draw_until_all_up {
+                        return;
+                    }
+                    self.active_stroke_from_touch = true;
+                }
+            }
+        } else if self.input.route_pointer(PointerSource::Mouse, 0) != RoutedAction::Tool {
             return;
+        } else {
+            self.active_stroke_from_touch = false;
         }
 
         match self.input.active_tool {
@@ -795,101 +1020,102 @@ impl RnoteApp {
             ActiveTool::Lasso => self.handle_lasso_drag(response),
             ActiveTool::Tools(mode) => self.handle_tools_drag(ui, response, mode),
         }
+
+        if (!is_touch && response.drag_stopped_by(egui::PointerButton::Primary))
+            || (is_touch && self.active_touches.is_empty())
+        {
+            self.active_stroke_from_touch = false;
+        }
     }
 
-    fn handle_pen_drag(&mut self, response: &egui::Response) {
-        if response.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
-        {
+    fn start_pen_at(&mut self, pos: egui::Pos2, pressure: f32, timestamp_s: f64) {
+        let world = self.transform.screen_to_world(pos);
+        let mut stroke = Stroke::new(
+            Vec::new(),
+            self.active_color,
+            self.active_width,
+            self.active_preset,
+        );
+        stroke.push_point(StrokePoint::new(world.x, world.y, pressure, timestamp_s));
+        self.active_stroke = Some(stroke);
+    }
+
+    fn move_pen_at(&mut self, pos: egui::Pos2, pressure: f32, timestamp_s: f64) {
+        if let Some(stroke) = &mut self.active_stroke {
             let world = self.transform.screen_to_world(pos);
-            let mut stroke = Stroke::new(
-                Vec::new(),
-                self.active_color,
-                self.active_width,
-                self.active_preset,
-            );
-            stroke.push_point(StrokePoint::new(world.x, world.y, 0.7, 0.0));
-            self.active_stroke = Some(stroke);
-        } else if response.dragged_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
-            && let Some(stroke) = &mut self.active_stroke
-        {
-            let world = self.transform.screen_to_world(pos);
-            let t = stroke.points.len() as f64 * 0.008;
-            stroke.push_point(StrokePoint::new(world.x, world.y, 0.7, t));
-        } else if response.drag_stopped_by(egui::PointerButton::Primary)
-            && let Some(stroke) = self.active_stroke.take()
+            let t = if timestamp_s > 0.0 {
+                timestamp_s
+            } else {
+                stroke.points.len() as f64 * 0.008
+            };
+            stroke.push_point(StrokePoint::new(world.x, world.y, pressure, t));
+        }
+    }
+
+    fn finish_pen(&mut self) {
+        if let Some(stroke) = self.active_stroke.take()
             && !stroke.points.is_empty()
         {
             self.document.add_stroke(stroke);
         }
     }
 
-    fn handle_eraser_drag(&mut self, response: &egui::Response) {
-        if (response.dragged_by(egui::PointerButton::Primary)
-            || response.clicked_by(egui::PointerButton::Primary))
-            && let Some(pos) = response.interact_pointer_pos()
+    fn erase_at_screen(&mut self, pos: egui::Pos2) {
+        let world = self.transform.screen_to_world(pos);
+        let radius =
+            f64::from(self.eraser_width.max(2.0)) / f64::from(self.transform.zoom.max(0.25));
+        self.document
+            .erase_at(world, radius, self.eraser_split_mode);
+    }
+
+    fn start_lasso_at(&mut self, pos: egui::Pos2) {
+        let world = self.transform.screen_to_world(pos);
+        if let Some(bounds) = self.document.combined_bounds(&self.selected_strokes)
+            && bounds.contains(world)
         {
-            let world = self.transform.screen_to_world(pos);
-            let radius =
-                f64::from(self.eraser_width.max(2.0)) / f64::from(self.transform.zoom.max(0.25));
+            self.dragging_selection = true;
+            self.selection_drag_total = (0.0, 0.0);
+            return;
+        }
+        self.selected_strokes.clear();
+        self.lasso_polygon.clear();
+        self.lasso_polygon.push(world);
+    }
+
+    fn move_lasso_at(&mut self, pos: egui::Pos2, delta: egui::Vec2) {
+        if self.dragging_selection {
+            let dx = f64::from(delta.x / self.transform.zoom);
+            let dy = f64::from(delta.y / self.transform.zoom);
             self.document
-                .erase_at(world, radius, self.eraser_split_mode);
+                .translate_strokes(&self.selected_strokes, dx, dy, false);
+            self.selection_drag_total.0 += dx;
+            self.selection_drag_total.1 += dy;
+        } else {
+            self.lasso_polygon.push(self.transform.screen_to_world(pos));
         }
     }
 
-    fn handle_lasso_drag(&mut self, response: &egui::Response) {
-        if response.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            let world = self.transform.screen_to_world(pos);
-            if let Some(bounds) = self.document.combined_bounds(&self.selected_strokes)
-                && bounds.contains(world)
-            {
-                self.dragging_selection = true;
-                self.selection_drag_total = (0.0, 0.0);
-                return;
-            }
-            self.selected_strokes.clear();
+    fn finish_lasso(&mut self) {
+        if self.dragging_selection {
+            self.dragging_selection = false;
+            let (dx, dy) = self.selection_drag_total;
+            self.document
+                .record_translation(self.selected_strokes.clone(), dx, dy);
+            self.selection_drag_total = (0.0, 0.0);
+        } else if self.lasso_polygon.len() >= 3 {
+            self.selected_strokes = self.document.select_in_lasso(&self.lasso_polygon);
             self.lasso_polygon.clear();
-            self.lasso_polygon.push(world);
-        } else if response.dragged_by(egui::PointerButton::Primary) {
-            if self.dragging_selection {
-                let delta = response.drag_delta();
-                let dx = f64::from(delta.x / self.transform.zoom);
-                let dy = f64::from(delta.y / self.transform.zoom);
-                self.document
-                    .translate_strokes(&self.selected_strokes, dx, dy, false);
-                self.selection_drag_total.0 += dx;
-                self.selection_drag_total.1 += dy;
-            } else if let Some(pos) = response.interact_pointer_pos() {
-                self.lasso_polygon.push(self.transform.screen_to_world(pos));
-            }
-        } else if response.drag_stopped_by(egui::PointerButton::Primary) {
-            if self.dragging_selection {
-                self.dragging_selection = false;
-                let (dx, dy) = self.selection_drag_total;
-                self.document
-                    .record_translation(self.selected_strokes.clone(), dx, dy);
-                self.selection_drag_total = (0.0, 0.0);
-            } else if self.lasso_polygon.len() >= 3 {
-                self.selected_strokes = self.document.select_in_lasso(&self.lasso_polygon);
-                self.lasso_polygon.clear();
-            } else {
-                self.lasso_polygon.clear();
-            }
+        } else {
+            self.lasso_polygon.clear();
         }
     }
 
-    fn handle_shape_drag(&mut self, response: &egui::Response, mode: ShapeToolMode) {
-        if response.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            self.active_shape_start = Some(self.transform.screen_to_world(pos));
-        } else if response.dragged_by(egui::PointerButton::Primary)
-            && let Some(start) = self.active_shape_start
-            && let Some(pos) = response.interact_pointer_pos()
-        {
+    fn start_shape_at(&mut self, pos: egui::Pos2) {
+        self.active_shape_start = Some(self.transform.screen_to_world(pos));
+    }
+
+    fn move_shape_at(&mut self, mode: ShapeToolMode, pos: egui::Pos2) {
+        if let Some(start) = self.active_shape_start {
             let end = self.transform.screen_to_world(pos);
             let shape = build_shape(mode, start, end);
             let fill = if matches!(mode, ShapeToolMode::Rectangle | ShapeToolMode::Ellipse) {
@@ -903,77 +1129,84 @@ impl RnoteApp {
                 fill,
                 self.active_width,
             ));
-        } else if response.drag_stopped_by(egui::PointerButton::Primary) {
-            self.active_shape_start = None;
-            if let Some(stroke) = self.active_stroke.take() {
-                self.document.add_stroke(stroke);
-            }
         }
     }
 
-    fn handle_typewriter_click(&mut self, response: &egui::Response) {
-        if response.clicked_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            self.commit_active_text();
-            let world = self.transform.screen_to_world(pos);
-            let hit = self
-                .document
-                .visible_strokes(Rect::from_center_size(world, (24.0, 24.0)))
-                .into_iter()
-                .rev()
-                .find_map(|(k, s)| {
-                    if s.text.is_some() && s.bounds().inflate(8.0, 8.0).contains(world) {
-                        Some((k, s))
-                    } else {
-                        None
-                    }
-                });
-            if let Some((k, s)) = hit {
-                let anchor = s.points.first().map_or(world, |p| p.pos);
-                let txt = s.text.clone().unwrap_or_default();
-                self.typewriter_font_size = s.base_width;
-                self.active_text_editor = Some((anchor, txt, Some(k)));
-            } else {
-                self.active_text_editor = Some((world, String::new(), None));
-            }
+    fn finish_shape(&mut self) {
+        self.active_shape_start = None;
+        if let Some(stroke) = self.active_stroke.take() {
+            self.document.add_stroke(stroke);
         }
     }
 
-    fn handle_tools_drag(&mut self, ui: &egui::Ui, response: &egui::Response, mode: ToolMode) {
+    fn open_typewriter_at(&mut self, pos: egui::Pos2) {
+        self.commit_active_text();
+        let world = self.transform.screen_to_world(pos);
+        let hit = self
+            .document
+            .visible_strokes(Rect::from_center_size(world, (24.0, 24.0)))
+            .into_iter()
+            .rev()
+            .find_map(|(k, s)| {
+                if s.text.is_some() && s.bounds().inflate(8.0, 8.0).contains(world) {
+                    Some((k, s))
+                } else {
+                    None
+                }
+            });
+        if let Some((k, s)) = hit {
+            let anchor = s.points.first().map_or(world, |p| p.pos);
+            let txt = s.text.clone().unwrap_or_default();
+            self.typewriter_font_size = s.base_width;
+            self.active_text_editor = Some((anchor, txt, Some(k)));
+        } else {
+            self.active_text_editor = Some((world, String::new(), None));
+        }
+    }
+
+    fn tools_start_at(&mut self, mode: ToolMode, pos: egui::Pos2) {
         match mode {
             ToolMode::VerticalSpace => {
-                if response.drag_started_by(egui::PointerButton::Primary)
-                    && let Some(pos) = response.interact_pointer_pos()
-                {
-                    let wy = self.transform.screen_to_world(pos).y;
-                    self.vertical_space_drag = Some((wy, wy));
-                } else if response.dragged_by(egui::PointerButton::Primary)
-                    && let Some((anchor_y, _)) = self.vertical_space_drag
-                    && let Some(pos) = response.interact_pointer_pos()
-                {
+                let wy = self.transform.screen_to_world(pos).y;
+                self.vertical_space_drag = Some((wy, wy));
+            }
+            ToolMode::Zoom => {
+                self.zoom_box_start = Some(self.transform.screen_to_world(pos));
+            }
+            ToolMode::Laser => {}
+        }
+    }
+
+    fn tools_move_at(&mut self, ctx: &egui::Context, mode: ToolMode, pos: egui::Pos2, now: f64) {
+        match mode {
+            ToolMode::VerticalSpace => {
+                if let Some((anchor_y, _)) = self.vertical_space_drag {
                     let wy = self.transform.screen_to_world(pos).y;
                     self.vertical_space_drag = Some((anchor_y, wy));
-                } else if response.drag_stopped_by(egui::PointerButton::Primary)
-                    && let Some((anchor_y, current_y)) = self.vertical_space_drag.take()
-                {
+                }
+            }
+            ToolMode::Zoom => {}
+            ToolMode::Laser => {
+                self.laser_trail
+                    .push((self.transform.screen_to_world(pos), now));
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    fn tools_end_at(&mut self, mode: ToolMode, vp: egui::Rect, pos: egui::Pos2) {
+        match mode {
+            ToolMode::VerticalSpace => {
+                if let Some((anchor_y, current_y)) = self.vertical_space_drag.take() {
                     self.document
                         .insert_vertical_space(anchor_y, current_y - anchor_y);
                 }
             }
             ToolMode::Zoom => {
-                if response.drag_started_by(egui::PointerButton::Primary)
-                    && let Some(pos) = response.interact_pointer_pos()
-                {
-                    self.zoom_box_start = Some(self.transform.screen_to_world(pos));
-                } else if response.drag_stopped_by(egui::PointerButton::Primary)
-                    && let Some(start) = self.zoom_box_start.take()
-                    && let Some(pos) = response.interact_pointer_pos()
-                {
+                if let Some(start) = self.zoom_box_start.take() {
                     let end = self.transform.screen_to_world(pos);
                     let world_box = Rect::from_points(start, end);
                     if world_box.width() > 24.0 && world_box.height() > 24.0 {
-                        let vp = response.rect;
                         let zx = vp.width() / world_box.width() as f32;
                         let zy = vp.height() / world_box.height() as f32;
                         let target_zoom = zx
@@ -988,19 +1221,91 @@ impl RnoteApp {
                     }
                 }
             }
-            ToolMode::Laser => {
-                let now = ui.input(|i| i.time);
-                self.laser_trail.retain(|&(_, t)| now - t <= 1.2);
-                if response.dragged_by(egui::PointerButton::Primary)
-                    && let Some(pos) = response.interact_pointer_pos()
-                {
-                    self.laser_trail
-                        .push((self.transform.screen_to_world(pos), now));
-                    ui.ctx().request_repaint();
-                } else if !self.laser_trail.is_empty() {
-                    ui.ctx().request_repaint();
-                }
+            ToolMode::Laser => {}
+        }
+    }
+
+    fn handle_pen_drag(&mut self, response: &egui::Response) {
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.start_pen_at(pos, 0.7, 0.0);
+        } else if response.dragged_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.move_pen_at(pos, 0.7, 0.0);
+        } else if response.drag_stopped_by(egui::PointerButton::Primary) {
+            self.finish_pen();
+        }
+    }
+
+    fn handle_eraser_drag(&mut self, response: &egui::Response) {
+        if (response.dragged_by(egui::PointerButton::Primary)
+            || response.clicked_by(egui::PointerButton::Primary))
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.erase_at_screen(pos);
+        }
+    }
+
+    fn handle_lasso_drag(&mut self, response: &egui::Response) {
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.start_lasso_at(pos);
+        } else if response.dragged_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.move_lasso_at(pos, response.drag_delta());
+        } else if response.drag_stopped_by(egui::PointerButton::Primary) {
+            self.finish_lasso();
+        }
+    }
+
+    fn handle_shape_drag(&mut self, response: &egui::Response, mode: ShapeToolMode) {
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.start_shape_at(pos);
+        } else if response.dragged_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.move_shape_at(mode, pos);
+        } else if response.drag_stopped_by(egui::PointerButton::Primary) {
+            self.finish_shape();
+        }
+    }
+
+    fn handle_typewriter_click(&mut self, response: &egui::Response) {
+        if response.clicked_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.open_typewriter_at(pos);
+        }
+    }
+
+    fn handle_tools_drag(&mut self, ui: &egui::Ui, response: &egui::Response, mode: ToolMode) {
+        let now = ui.input(|i| i.time);
+        if mode == ToolMode::Laser {
+            self.laser_trail.retain(|&(_, t)| now - t <= 1.2);
+            if !self.laser_trail.is_empty() {
+                ui.ctx().request_repaint();
             }
+        }
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.tools_start_at(mode, pos);
+        }
+        if response.dragged_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.tools_move_at(ui.ctx(), mode, pos, now);
+        }
+        if response.drag_stopped_by(egui::PointerButton::Primary)
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            self.tools_end_at(mode, response.rect, pos);
         }
     }
 
@@ -1260,6 +1565,7 @@ impl eframe::App for RnoteApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::StylusSample;
     use egui_kittest::{Harness, kittest::Queryable};
 
     #[test]
@@ -1585,5 +1891,314 @@ mod tests {
             harness.state().secondary_button_action,
             SecondaryButtonAction::Pan
         );
+    }
+
+    fn push_synthetic_touch_frame(
+        harness: &mut Harness<'_, RnoteApp>,
+        touches: &[(u64, egui::TouchPhase, egui::Pos2)],
+        primary_pos_pressed: Option<(egui::Pos2, Option<bool>)>,
+    ) {
+        let dev = egui::TouchDeviceId(42);
+        let raw = harness.input_mut();
+        for &(id, phase, pos) in touches {
+            raw.events.push(egui::Event::Touch {
+                device_id: dev,
+                id: egui::TouchId::from(id),
+                phase,
+                pos,
+                force: None,
+            });
+        }
+        if let Some((pos, press_state)) = primary_pos_pressed {
+            raw.events.push(egui::Event::PointerMoved(pos));
+            if let Some(pressed) = press_state {
+                raw.events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+        }
+        harness.step();
+    }
+
+    #[test]
+    fn two_finger_touch_pans_and_zooms_without_painting() {
+        for touch_drawing in [false, true] {
+            let mut app = RnoteApp::new();
+            app.input.touch_drawing = touch_drawing;
+            let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+            harness.set_size(egui::vec2(1024.0, 680.0));
+            harness.run();
+
+            let init_offset = harness.state().transform.offset;
+            let init_zoom = harness.state().transform.zoom;
+
+            // Finger 1 touches down slightly before finger 2 (matches real tablet hardware).
+            let f1_start = egui::pos2(360.0, 300.0);
+            let f2_start = egui::pos2(500.0, 300.0);
+            push_synthetic_touch_frame(
+                &mut harness,
+                &[(1, egui::TouchPhase::Start, f1_start)],
+                Some((f1_start, Some(true))),
+            );
+            push_synthetic_touch_frame(
+                &mut harness,
+                &[
+                    (1, egui::TouchPhase::Move, egui::pos2(365.0, 302.0)),
+                    (2, egui::TouchPhase::Start, f2_start),
+                ],
+                Some((egui::pos2(365.0, 302.0), None)),
+            );
+            // Spread + pan both fingers across the canvas.
+            push_synthetic_touch_frame(
+                &mut harness,
+                &[
+                    (1, egui::TouchPhase::Move, egui::pos2(330.0, 340.0)),
+                    (2, egui::TouchPhase::Move, egui::pos2(590.0, 340.0)),
+                ],
+                Some((egui::pos2(330.0, 340.0), None)),
+            );
+            // Lift finger 2 before finger 1 to confirm no trailing 1-finger ink tail occurs.
+            push_synthetic_touch_frame(
+                &mut harness,
+                &[
+                    (1, egui::TouchPhase::Move, egui::pos2(332.0, 345.0)),
+                    (2, egui::TouchPhase::End, egui::pos2(590.0, 340.0)),
+                ],
+                Some((egui::pos2(332.0, 345.0), None)),
+            );
+            push_synthetic_touch_frame(
+                &mut harness,
+                &[(1, egui::TouchPhase::End, egui::pos2(332.0, 345.0))],
+                Some((egui::pos2(332.0, 345.0), Some(false))),
+            );
+
+            assert_eq!(
+                harness.state().document.stroke_count(),
+                0,
+                "two-finger gesture must never commit strokes (touch_drawing={touch_drawing})"
+            );
+            assert_ne!(
+                harness.state().transform.offset,
+                init_offset,
+                "two-finger gesture should pan the canvas"
+            );
+            assert!(
+                harness.state().transform.zoom > init_zoom,
+                "spreading two fingers should zoom in"
+            );
+        }
+    }
+
+    #[test]
+    fn one_finger_touch_respects_touch_drawing_toggle() {
+        let app = RnoteApp::new();
+        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        harness.set_size(egui::vec2(1024.0, 680.0));
+        harness.run();
+
+        let p0 = egui::pos2(300.0, 260.0);
+        let p1 = egui::pos2(420.0, 320.0);
+        let init_offset = harness.state().transform.offset;
+
+        // Default (`touch_drawing = false`): 1-finger touch pans pages without drawing.
+        push_synthetic_touch_frame(
+            &mut harness,
+            &[(10, egui::TouchPhase::Start, p0)],
+            Some((p0, Some(true))),
+        );
+        push_synthetic_touch_frame(
+            &mut harness,
+            &[(10, egui::TouchPhase::Move, p1)],
+            Some((p1, None)),
+        );
+        push_synthetic_touch_frame(
+            &mut harness,
+            &[(10, egui::TouchPhase::End, p1)],
+            Some((p1, Some(false))),
+        );
+        assert_eq!(harness.state().document.stroke_count(), 0);
+        assert_ne!(harness.state().transform.offset, init_offset);
+
+        // Enabling `touch_drawing = true`: 1-finger touch draws a stroke.
+        harness.state_mut().input.touch_drawing = true;
+        push_synthetic_touch_frame(
+            &mut harness,
+            &[(11, egui::TouchPhase::Start, p0)],
+            Some((p0, Some(true))),
+        );
+        push_synthetic_touch_frame(
+            &mut harness,
+            &[(11, egui::TouchPhase::Move, p1)],
+            Some((p1, None)),
+        );
+        push_synthetic_touch_frame(
+            &mut harness,
+            &[(11, egui::TouchPhase::End, p1)],
+            Some((p1, Some(false))),
+        );
+        assert_eq!(harness.state().document.stroke_count(), 1);
+    }
+
+    #[test]
+    fn stylus_supports_shapes_eraser_barrel_and_ui_bounds() {
+        let mut app = RnoteApp::new();
+        app.input.active_tool = ActiveTool::Shape(ShapeToolMode::Rectangle);
+        let queue = app.ios_queue.clone();
+        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        harness.set_size(egui::vec2(1024.0, 680.0));
+        harness.run();
+
+        // 1. Hardware stylus draws a rectangle on canvas.
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Began,
+                x: 240.0,
+                y: 220.0,
+                pressure: 0.6,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.0,
+            },
+            StylusToolKind::Pen,
+            false,
+        );
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Moved,
+                x: 380.0,
+                y: 340.0,
+                pressure: 0.7,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.01,
+            },
+            StylusToolKind::Pen,
+            false,
+        );
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Ended,
+                x: 380.0,
+                y: 340.0,
+                pressure: 0.4,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.02,
+            },
+            StylusToolKind::Pen,
+            false,
+        );
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 1);
+
+        // 2. Stylus barrel button set to Pan moves the canvas instead of drawing.
+        harness.state_mut().secondary_button_action = SecondaryButtonAction::Pan;
+        let offset_before = harness.state().transform.offset;
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Began,
+                x: 300.0,
+                y: 260.0,
+                pressure: 0.5,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.03,
+            },
+            StylusToolKind::Pen,
+            true,
+        );
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Moved,
+                x: 360.0,
+                y: 300.0,
+                pressure: 0.5,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.04,
+            },
+            StylusToolKind::Pen,
+            true,
+        );
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Ended,
+                x: 360.0,
+                y: 300.0,
+                pressure: 0.0,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.05,
+            },
+            StylusToolKind::Pen,
+            true,
+        );
+        harness.run();
+        assert_ne!(harness.state().transform.offset, offset_before);
+        assert_eq!(harness.state().document.stroke_count(), 1);
+
+        // 3. Stylus tap starting over top HeaderBar (y = 12.0) does NOT draw on canvas.
+        harness.state_mut().input.active_tool = ActiveTool::Pen;
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Began,
+                x: 240.0,
+                y: 12.0,
+                pressure: 0.8,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.06,
+            },
+            StylusToolKind::Pen,
+            false,
+        );
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Ended,
+                x: 240.0,
+                y: 12.0,
+                pressure: 0.0,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.07,
+            },
+            StylusToolKind::Pen,
+            false,
+        );
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 1);
+
+        // 4. Hardware stylus Eraser tip erases the rectangle cleanly.
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Began,
+                x: 440.0,
+                y: 380.0,
+                pressure: 0.6,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.08,
+            },
+            StylusToolKind::Eraser,
+            false,
+        );
+        queue.push_stylus_with_meta(
+            StylusSample {
+                phase: StylusPhase::Ended,
+                x: 440.0,
+                y: 380.0,
+                pressure: 0.0,
+                tilt_x: 0.0,
+                tilt_y: 0.0,
+                timestamp_s: 0.09,
+            },
+            StylusToolKind::Eraser,
+            false,
+        );
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 0);
     }
 }

@@ -959,9 +959,13 @@ dependencies = [
  "eframe",
  "ink-core",
  "ink-ui",
+ "raw-window-handle",
  "rfd",
  "tracing",
  "tracing-subscriber",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
 ]
 
 [[package]]

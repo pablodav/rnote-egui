@@ -47,4 +47,8 @@ Toggle the sidebar from the HeaderBar button at the top left:
 | Scroll Wheel | Zoom anchored under the pointer |
 | Middle-Click Drag | Pan canvas |
 | Right-Click / Secondary Stylus Button | Configured Secondary Button (`Eraser`, `Move`, or `None`) |
-| Two-Finger Touch (iPadOS / Android) | Pan & pinch-zoom with automatic palm rejection when stylus is active |
+| Single-Finger Touch (`Touch Drawing` OFF, default) | Drag to pan around pages smoothly without accidental ink |
+| Single-Finger Touch (`Touch Drawing` ON) | Draw / operate the active tool |
+| Two-Finger Touch (`multi_touch`) | Always pan & pinch-zoom around pages (automatic palm rejection while stylus is active) |
+| `Space + Left-Drag` / Middle-Click Drag | Pan canvas on desktop mouse/trackpad |
+| Keyboard / Stylus (Linux Wayland, iPadOS, Android) | Native `zwp_tablet_manager_v2` pressure, tilt, hardware eraser tip & barrel shortcut |
