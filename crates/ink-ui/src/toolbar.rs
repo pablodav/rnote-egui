@@ -86,6 +86,10 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                                 app.add_new_tab();
                                 ui.memory_mut(|m| m.close_popup());
                             }
+                            if ui.button(i18n.tr("New Document")).clicked() {
+                                app.new_document();
+                                ui.memory_mut(|m| m.close_popup());
+                            }
                             if ui.button(i18n.tr("Open Document…")).clicked() {
                                 app.request_file_action(FileDialogRequest::OpenDocument);
                                 ui.memory_mut(|m| m.close_popup());
@@ -569,6 +573,7 @@ fn draw_settings_sidebar_tab(
     ctx: &egui::Context,
     ui: &mut egui::Ui,
 ) {
+    let paper_before = app.document.paper.clone();
     // 1. General
     adw_preferences_group(ui, app.dark_mode, i18n.tr("General"), None, |ui| {
         adw_action_row(ui, i18n.tr("Language"), None, |ui| {
@@ -1003,6 +1008,10 @@ fn draw_settings_sidebar_tab(
             });
         });
     }
+
+    if app.document.paper != paper_before {
+        app.sync_default_paper();
+    }
 }
 
 fn adw_preferences_group(
@@ -1150,12 +1159,14 @@ fn adw_color_swatch_button(
     color: &mut Color,
     tooltip: &str,
 ) {
+    let _ = dark_mode;
     let mut srgba = to_egui_color(*color);
-    let resp = ui.color_edit_button_srgba(&mut srgba);
+    let resp = ui
+        .push_id(id_salt, |ui| ui.color_edit_button_srgba(&mut srgba))
+        .inner;
     if resp.changed() {
         *color = from_egui_color(srgba);
     }
-    let _ = (dark_mode, id_salt);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, true, tooltip));
     resp.on_hover_text(tooltip);
 }

@@ -174,9 +174,9 @@ impl ShapeKind {
                 let cy = (rect.y0 + rect.y1) * 0.5;
                 let rx = rect.width() * 0.5;
                 let ry = rect.height() * 0.5;
-                (0..=32)
+                (0..=64)
                     .map(|i| {
-                        let theta = (f64::from(i) / 32.0) * std::f64::consts::TAU;
+                        let theta = (f64::from(i) / 64.0) * std::f64::consts::TAU;
                         Point::new(cx + rx * theta.cos(), cy + ry * theta.sin())
                     })
                     .collect()
@@ -300,31 +300,66 @@ impl Stroke {
         self.points.push(point);
     }
 
-    /// Returns smoothed points using a lightweight 3-tap weighted filter (preserving endpoints).
+    /// Returns smoothed and Catmull-Rom subdivided points (preserving exact endpoints).
     #[must_use]
     pub fn smoothed_points(&self) -> Vec<StrokePoint> {
         if self.points.len() <= 2 {
             return self.points.clone();
         }
-        let mut out = Vec::with_capacity(self.points.len());
-        out.push(self.points[0]);
-        for win in self.points.windows(3) {
-            let a = win[0];
-            let b = win[1];
-            let c = win[2];
-            out.push(StrokePoint {
-                pos: Point::new(
-                    a.pos.x * 0.2 + b.pos.x * 0.6 + c.pos.x * 0.2,
-                    a.pos.y * 0.2 + b.pos.y * 0.6 + c.pos.y * 0.2,
-                ),
-                pressure: a.pressure * 0.2 + b.pressure * 0.6 + c.pressure * 0.2,
-                timestamp_s: b.timestamp_s,
-            });
+        let mut denoised = self.points.clone();
+        for _ in 0..2 {
+            let mut next = Vec::with_capacity(denoised.len());
+            next.push(denoised[0]);
+            for win in denoised.windows(3) {
+                let (a, b, c) = (win[0], win[1], win[2]);
+                next.push(StrokePoint {
+                    pos: Point::new(
+                        a.pos.x * 0.2 + b.pos.x * 0.6 + c.pos.x * 0.2,
+                        a.pos.y * 0.2 + b.pos.y * 0.6 + c.pos.y * 0.2,
+                    ),
+                    pressure: a.pressure * 0.2 + b.pressure * 0.6 + c.pressure * 0.2,
+                    timestamp_s: b.timestamp_s,
+                });
+            }
+            if let Some(&last) = denoised.last() {
+                next.push(last);
+            }
+            denoised = next;
         }
-        if let Some(&last) = self.points.last() {
-            out.push(last);
+
+        let n = denoised.len();
+        let mut subdivided = Vec::with_capacity(n * 3);
+        subdivided.push(denoised[0]);
+        for i in 0..(n - 1) {
+            let p0 = denoised[i.saturating_sub(1)].pos;
+            let p1 = denoised[i];
+            let p2 = denoised[i + 1];
+            let p3 = denoised[(i + 2).min(n - 1)].pos;
+            let chord = (p2.pos - p1.pos).hypot();
+            let steps = ((chord / 2.5).ceil() as usize).clamp(1, 6);
+            for step in 1..=steps {
+                if i + 1 == n - 1 && step == steps {
+                    subdivided.push(p2);
+                    continue;
+                }
+                let t = step as f64 / steps as f64;
+                let t2 = t * t;
+                let t3 = t2 * t;
+                // Uniform Catmull-Rom basis (alpha = 0.5 tension)
+                let catmull = |v0: f64, v1: f64, v2: f64, v3: f64| -> f64 {
+                    0.5 * ((2.0 * v1)
+                        + (-v0 + v2) * t
+                        + (2.0 * v0 - 5.0 * v1 + 4.0 * v2 - v3) * t2
+                        + (-v0 + 3.0 * v1 - 3.0 * v2 + v3) * t3)
+                };
+                let x = catmull(p0.x, p1.pos.x, p2.pos.x, p3.x);
+                let y = catmull(p0.y, p1.pos.y, p2.pos.y, p3.y);
+                let pressure = p1.pressure + (p2.pressure - p1.pressure) * (t as f32);
+                let timestamp_s = p1.timestamp_s + (p2.timestamp_s - p1.timestamp_s) * t;
+                subdivided.push(StrokePoint::new(x, y, pressure, timestamp_s));
+            }
         }
-        out
+        subdivided
     }
 
     /// Returns the cached world-space bounding box.
@@ -626,5 +661,29 @@ mod tests {
             .unwrap_or_default();
         assert!(!pts.is_empty());
         assert!(pts.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
+    }
+
+    #[test]
+    fn smoothed_points_subdivides_curves_and_preserves_endpoints() {
+        let stroke = Stroke::new(
+            vec![
+                StrokePoint::new(0.0, 0.0, 0.3, 0.0),
+                StrokePoint::new(30.0, 20.0, 0.6, 0.01),
+                StrokePoint::new(60.0, -10.0, 0.9, 0.02),
+                StrokePoint::new(90.0, 15.0, 0.4, 0.03),
+            ],
+            Color::BLACK,
+            4.0,
+            BrushPreset::FountainPen,
+        );
+        let smooth = stroke.smoothed_points();
+        assert!(smooth.len() > stroke.points.len());
+        assert_eq!(smooth.first().map(|p| p.pos), Some(Point::new(0.0, 0.0)));
+        assert_eq!(smooth.last().map(|p| p.pos), Some(Point::new(90.0, 15.0)));
+        assert!(
+            smooth
+                .iter()
+                .all(|p| p.pos.x.is_finite() && p.pos.y.is_finite())
+        );
     }
 }

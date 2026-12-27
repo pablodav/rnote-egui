@@ -16,8 +16,8 @@ use eframe::egui;
 use i18n::I18n;
 use ink_core::{
     BrushPreset, Color, Document, DocumentLayout, LayoutKind, PageFormat, PageOrientation,
-    PdfDocumentState, PdfProvider, ShapeKind, StorageError, Stroke, StrokeKey, StrokePoint,
-    import_rnote_bytes, load_inkbook, save_inkbook,
+    PaperConfig, PdfDocumentState, PdfProvider, ShapeKind, StorageError, Stroke, StrokeKey,
+    StrokePoint, import_rnote_bytes, load_inkbook, save_inkbook,
 };
 use input::{
     ActiveTool, PointerSource, RoutedAction, ShapeToolMode, StylusEnvelope, StylusEventQueue,
@@ -25,6 +25,7 @@ use input::{
 };
 use kurbo::{Point, Rect};
 use pdf_cache::PdfTextureCache;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -48,7 +49,7 @@ pub enum FileDialogRequest {
 }
 
 /// Temporary canvas override when holding mouse secondary button / stylus barrel button.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SecondaryButtonAction {
     /// No secondary override.
     #[default]
@@ -57,6 +58,118 @@ pub enum SecondaryButtonAction {
     Eraser,
     /// Temporarily pan canvas while dragging secondary button.
     Pan,
+}
+
+fn default_custom_w() -> f64 {
+    793.7
+}
+
+fn default_custom_h() -> f64 {
+    1122.5
+}
+
+fn default_active_width() -> f32 {
+    3.5
+}
+
+fn default_eraser_width() -> f32 {
+    14.0
+}
+
+fn default_typewriter_font_size() -> f32 {
+    28.0
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_locale() -> String {
+    "en".to_owned()
+}
+
+/// Serializable user settings persisted across desktop restarts and inherited by new tabs/documents.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppPreferences {
+    /// Default paper layout, format, grid pattern, grid color, border color, and background.
+    pub paper: PaperConfig,
+    /// Active UI language code (`"en"`, `"es"`, `"de"`, etc.).
+    #[serde(default = "default_locale")]
+    pub locale: String,
+    /// Whether dark mode is active.
+    pub dark_mode: bool,
+    /// Whether the world-origin `×` indicator is displayed.
+    #[serde(default = "default_true")]
+    pub show_origin_indicator: bool,
+    /// Whether floating pen options dock on the right edge.
+    pub right_handed_palette_on_right: bool,
+    /// Whether single-finger touch draws ink (instead of panning).
+    pub touch_drawing: bool,
+    /// Whether two-finger pinch zoom is blocked.
+    pub block_pinch_zoom: bool,
+    /// Secondary mouse / stylus barrel button override.
+    pub secondary_button_action: SecondaryButtonAction,
+    /// Default brush preset.
+    pub active_preset: BrushPreset,
+    /// Default brush width.
+    #[serde(default = "default_active_width")]
+    pub active_width: f32,
+    /// Default eraser radius.
+    #[serde(default = "default_eraser_width")]
+    pub eraser_width: f32,
+    /// Default typewriter font size.
+    #[serde(default = "default_typewriter_font_size")]
+    pub typewriter_font_size: f32,
+    /// Active ink color.
+    pub active_color: Color,
+    /// Custom page width draft.
+    #[serde(default = "default_custom_w")]
+    pub custom_format_width: f64,
+    /// Custom page height draft.
+    #[serde(default = "default_custom_h")]
+    pub custom_format_height: f64,
+    /// Last selected workspace directory.
+    pub workspace_dir: Option<PathBuf>,
+}
+
+impl Default for AppPreferences {
+    fn default() -> Self {
+        let paper = PaperConfig {
+            layout: DocumentLayout::a4_vertical(),
+            ..Default::default()
+        };
+        Self {
+            paper,
+            locale: default_locale(),
+            dark_mode: false,
+            show_origin_indicator: true,
+            right_handed_palette_on_right: false,
+            touch_drawing: false,
+            block_pinch_zoom: false,
+            secondary_button_action: SecondaryButtonAction::Eraser,
+            active_preset: BrushPreset::FountainPen,
+            active_width: 3.5,
+            eraser_width: 14.0,
+            typewriter_font_size: 28.0,
+            active_color: Color::BLACK,
+            custom_format_width: 793.7,
+            custom_format_height: 1122.5,
+            workspace_dir: None,
+        }
+    }
+}
+
+impl AppPreferences {
+    /// Serializes preferences to pretty JSON.
+    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
+        serde_json::to_string_pretty(self)
+    }
+
+    /// Deserializes preferences from JSON, filling missing fields with defaults.
+    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(json)
+    }
 }
 
 /// Active tab shown in the Left Document & Workspace Sidebar.
@@ -88,6 +201,8 @@ pub struct RnoteApp {
     pub active_subtitle: String,
     /// Core pure-Rust document.
     pub document: Document,
+    /// Preferred paper settings inherited by new tabs, new documents, and restarts.
+    pub default_paper: PaperConfig,
     /// Infinite canvas camera transform.
     pub transform: CanvasTransform,
     /// Active tool and gesture state.
@@ -215,10 +330,12 @@ impl RnoteApp {
     pub fn new() -> Self {
         let mut doc = Document::new();
         doc.paper.layout = DocumentLayout::a4_vertical();
+        let default_paper = doc.paper.clone();
         Self {
             active_title: "New Document".to_owned(),
             active_subtitle: "Draft".to_owned(),
             document: doc,
+            default_paper,
             transform: CanvasTransform::default(),
             input: input::InputState::default(),
             active_preset: BrushPreset::FountainPen,
@@ -289,6 +406,60 @@ impl RnoteApp {
         app
     }
 
+    /// Syncs `default_paper` from the active document's paper settings.
+    pub fn sync_default_paper(&mut self) {
+        self.default_paper = self.document.paper.clone();
+    }
+
+    /// Captures all user settings and default paper styles for persistence across restarts.
+    #[must_use]
+    pub fn snapshot_preferences(&self) -> AppPreferences {
+        AppPreferences {
+            paper: self.default_paper.clone(),
+            locale: self.i18n.locale().to_owned(),
+            dark_mode: self.dark_mode,
+            show_origin_indicator: self.show_origin_indicator,
+            right_handed_palette_on_right: self.right_handed_palette_on_right,
+            touch_drawing: self.input.touch_drawing,
+            block_pinch_zoom: self.input.block_pinch_zoom,
+            secondary_button_action: self.secondary_button_action,
+            active_preset: self.active_preset,
+            active_width: self.active_width,
+            eraser_width: self.eraser_width,
+            typewriter_font_size: self.typewriter_font_size,
+            active_color: self.active_color,
+            custom_format_width: self.custom_format_width,
+            custom_format_height: self.custom_format_height,
+            workspace_dir: self.workspace_dir.clone(),
+        }
+    }
+
+    /// Applies saved user settings to global app preferences (and active blank document paper if requested).
+    pub fn apply_preferences(&mut self, prefs: &AppPreferences, apply_paper_to_active_doc: bool) {
+        self.default_paper = prefs.paper.clone();
+        if apply_paper_to_active_doc {
+            self.document.paper = prefs.paper.clone();
+        }
+        self.set_locale(&prefs.locale);
+        self.dark_mode = prefs.dark_mode;
+        self.show_origin_indicator = prefs.show_origin_indicator;
+        self.right_handed_palette_on_right = prefs.right_handed_palette_on_right;
+        self.input.touch_drawing = prefs.touch_drawing;
+        self.input.block_pinch_zoom = prefs.block_pinch_zoom;
+        self.secondary_button_action = prefs.secondary_button_action;
+        self.active_preset = prefs.active_preset;
+        self.active_width = prefs.active_width.clamp(0.5, 64.0);
+        self.eraser_width = prefs.eraser_width.clamp(2.0, 96.0);
+        self.typewriter_font_size = prefs.typewriter_font_size.clamp(8.0, 144.0);
+        self.active_color = prefs.active_color;
+        self.custom_format_width = prefs.custom_format_width.clamp(200.0, 4000.0);
+        self.custom_format_height = prefs.custom_format_height.clamp(200.0, 4000.0);
+        if let Some(ref dir) = prefs.workspace_dir {
+            self.workspace_dir = Some(dir.clone());
+            self.refresh_workspace_files();
+        }
+    }
+
     /// Switches the UI translation catalog to `code` (`"en"`, `"es"`, `"de"`, `"fr"`, etc.).
     pub fn set_locale(&mut self, code: &str) {
         let was_default_title = self.active_title == "New Document"
@@ -317,6 +488,7 @@ impl RnoteApp {
         self.document.paper.grid_color = inv(self.document.paper.grid_color);
         self.document.paper.format_border_color = inv(self.document.paper.format_border_color);
         self.dark_mode = !self.dark_mode;
+        self.sync_default_paper();
     }
 
     /// Returns total open tab count.
@@ -343,10 +515,10 @@ impl RnoteApp {
         }
     }
 
-    /// Adds a display-only or interactive background tab (useful for multi-tab workspace setup).
+    /// Adds a display-only or interactive background tab inheriting [`Self::default_paper`].
     pub fn add_tab_label(&mut self, title: impl Into<String>, subtitle: impl Into<String>) {
         let mut doc = Document::new();
-        doc.paper.layout = DocumentLayout::a4_vertical();
+        doc.paper = self.default_paper.clone();
         self.extra_tabs.push(BackgroundTab {
             title: title.into(),
             subtitle: subtitle.into(),
@@ -359,11 +531,32 @@ impl RnoteApp {
         });
     }
 
-    /// Opens and switches to a brand-new blank tab.
+    /// Opens and switches to a brand-new blank tab inheriting current paper defaults.
     pub fn add_new_tab(&mut self) {
         let num = self.extra_tabs.len() + 1;
-        self.add_tab_label(format!("Document {num}"), "Draft");
+        let draft = self.i18n.tr("Draft").to_owned();
+        self.add_tab_label(format!("Document {num}"), draft);
         self.switch_tab(self.extra_tabs.len() - 1);
+    }
+
+    /// Starts a fresh blank document in the active tab inheriting current paper defaults.
+    pub fn new_document(&mut self) {
+        self.commit_active_text();
+        let mut doc = Document::new();
+        doc.paper = self.default_paper.clone();
+        self.document = doc;
+        self.active_title = self.i18n.tr("New Document").to_owned();
+        self.active_subtitle = self.i18n.tr("Draft").to_owned();
+        self.active_file_path = None;
+        self.selected_strokes.clear();
+        self.lasso_polygon.clear();
+        self.active_stroke = None;
+        self.active_shape_start = None;
+        self.pdf_provider = None;
+        self.pdf_doc = PdfDocumentState::default();
+        self.pdf_cache = PdfTextureCache::default();
+        self.mesh_cache = StrokeMeshCache::default();
+        self.return_to_origin();
     }
 
     /// Closes tab `idx` if more than one tab is open, returning `true` when closed.
@@ -477,6 +670,7 @@ impl RnoteApp {
     ) {
         self.document.paper.apply_format(format, orientation);
         self.document.paper.apply_layout(kind);
+        self.sync_default_paper();
     }
 
     /// Clears all strokes in the active document (undoable via Undo).
@@ -573,6 +767,7 @@ impl RnoteApp {
                 self.active_color = Color::BLACK;
             }
         }
+        self.sync_default_paper();
     }
 
     /// Loads a PDF provider and computes its vertical page layout.
@@ -2200,5 +2395,54 @@ mod tests {
         );
         harness.run();
         assert_eq!(harness.state().document.stroke_count(), 0);
+    }
+
+    #[test]
+    fn new_tabs_and_new_document_preserve_custom_paper_and_grid_color() {
+        let mut app = RnoteApp::new();
+        let custom_grid = Color::new(0.85, 0.25, 0.15, 0.80);
+        let custom_bg = Color::new(0.95, 0.93, 0.86, 1.0);
+        app.document.paper.grid_color = custom_grid;
+        app.document.paper.background = custom_bg;
+        app.document.paper.grid_style = ink_core::GridStyle::Lined;
+        app.document.paper.grid_spacing = 40.0;
+        app.set_document_layout_and_format(
+            LayoutKind::SemiInfinite,
+            PageFormat::A3,
+            PageOrientation::Landscape,
+        );
+        app.set_locale("es");
+        app.input.touch_drawing = true;
+
+        // Opening a new tab must inherit custom grid color, layout, and paper settings.
+        app.add_new_tab();
+        assert_eq!(app.tab_count(), 2);
+        assert_eq!(app.document.paper.grid_color, custom_grid);
+        assert_eq!(app.document.paper.background, custom_bg);
+        assert_eq!(app.document.paper.grid_style, ink_core::GridStyle::Lined);
+        assert_eq!(app.document.paper.layout.kind(), LayoutKind::SemiInfinite);
+        assert_eq!(app.document.paper.page_format, PageFormat::A3);
+
+        // Creating a fresh blank document must also inherit custom paper defaults.
+        app.new_document();
+        assert_eq!(app.document.paper.grid_color, custom_grid);
+        assert_eq!(app.document.paper.grid_spacing, 40.0);
+
+        // Preferences JSON round-trip preserves all paper & input settings across restarts.
+        let json = app
+            .snapshot_preferences()
+            .to_json_pretty()
+            .expect("serialize prefs");
+        let parsed = AppPreferences::from_json(&json).expect("deserialize prefs");
+        let mut fresh_app = RnoteApp::new();
+        fresh_app.apply_preferences(&parsed, true);
+        assert_eq!(fresh_app.document.paper.grid_color, custom_grid);
+        assert_eq!(fresh_app.document.paper.background, custom_bg);
+        assert_eq!(
+            fresh_app.document.paper.grid_style,
+            ink_core::GridStyle::Lined
+        );
+        assert_eq!(fresh_app.i18n.locale(), "es");
+        assert!(fresh_app.input.touch_drawing);
     }
 }
