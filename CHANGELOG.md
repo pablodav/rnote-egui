@@ -7,6 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Libadwaita `PreferencesGroup` & `ActionRow` Sidebar Redesign (`ink-core`, `ink-ui`):**
+  - Bundled 10 additional normalized upstream Rnote symbolic SVG icons (`workspacebrowser-symbolic`, `settings-symbolic`, `workspacelistentryicon-folder-symbolic`, `workspacelistentryicon-document-symbolic`, `restore-symbolic`, `stylus-button-primary-symbolic`, `stylus-button-secondary-symbolic`, `mouse-button-secondary-symbolic`, `touch-two-finger-long-press-symbolic`, `keyboard-ctrl-space-shortcut-symbolic` — 49 total SVGs).
+  - Expanded left sidebar to `296px` with Libadwaita-style `[Workspace | Settings]` icon+label segmented tabs, rounded `PreferencesGroup` cards with crisp hairline dividers, flush-right `ActionRow` dropdowns (`Language`, `Format`, `Document Layout`, `Pattern`, `Secondary Button`), animated blue Libadwaita toggle switches (`Right-handed Tools`, `Touch Drawing`, `Block Pinch Zoom`, `Show Format Borders`, `Origin Indicator`), interactive `Format Border Color` / `Background Color` / `Pattern Color` swatch pickers, `Pattern Spacing` `[- 32 px +]` stepper, `Page Format` header `Reset Format` (`Icon::Restore` + `PaperConfig::reset_format_defaults`), and `Button Shortcuts` group with `MouseButtonSecondary` icon.
+- **Complete Multi-Platform Packaging & Deployment Tooling:**
+  - Linux / XDG (`packaging/linux/net.flxzt.rnote_egui.{desktop,metainfo.xml,mime.xml}`) + launcher icons (`packaging/icons/net.flxzt.rnote_egui.svg`, `packaging/icons/rnote-egui.ico`), plus offline Flatpak manifest and builder (`packaging/flatpak/net.flxzt.rnote_egui.yml`, `build-flatpak.sh`).
+  - Windows standalone Inno Setup script (`packaging/windows/rnote-egui.iss`) with zero GTK/Poppler DLL dependencies and `.inkbook`/`.rnote` Explorer associations, plus `[[bin]] name = "rnote-egui"` in `apps/desktop/Cargo.toml`.
+  - macOS `.app` + `.dmg` builder (`packaging/macos/{Info.plist,build-dmg.sh}`), iPadOS/iOS `XcodeGen` host project (`apps/ios/xcode-host/{project.yml,Info.plist,build-ios.sh}`), and Android `GameActivity` Gradle/Kotlin packaging (`apps/android/android-host/{settings.gradle.kts,gradle.properties,res/values/strings.xml,build-android.sh}`).
+  - Added `just check-packaging`, `just package-linux`, `.github/workflows/release.yml`, and XDG/`yamllint`/`typos`/packaging checks in `.github/workflows/ci.yml`.
+- **Comprehensive Documentation (`README.md`, `docs/`):**
+  - Added [`docs/building-and-running.md`](docs/building-and-running.md), [`docs/packaging-and-deployment.md`](docs/packaging-and-deployment.md), [`docs/architecture-and-interop.md`](docs/architecture-and-interop.md), and [`docs/user-guide.md`](docs/user-guide.md), and expanded [`README.md`](README.md) & [`docs/showcase.md`](docs/showcase.md).
 - **Milestone 2 (Ink, Eraser, Lasso & Shaper):**
   - Pressure-tapered variable-width fountain pen ribbon tessellation (`lyon::FillTessellator`) with 3-tap stroke smoothing (`Stroke::smoothed_points`).
   - World-space `StrokeMeshCache` avoiding `lyon` re-tessellation on pan/zoom frames.

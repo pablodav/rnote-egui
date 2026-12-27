@@ -18,7 +18,7 @@ An experimental, multi-platform infinite-canvas handwriting and PDF study notebo
 | :---: | :---: | :---: |
 | ![Overview Light Mode](docs/screenshots/01_light_square_grid_ink.png) | ![Dark Selection Mode](docs/screenshots/02_dark_dot_grid_ink.png) | ![Focus Mode](docs/screenshots/03_lined_zoomed_canvas.png) |
 
-See [**docs/showcase.md**](docs/showcase.md) for all 8 screenshots (including dark mode, split-eraser zoomed view, Semi-Infinite A4 Settings, Workspace browser, and Spanish i18n translations) and the full automated test matrix, and [**CHANGELOG.md**](CHANGELOG.md) for release notes.
+See [**docs/showcase.md**](docs/showcase.md) for all 8 screenshots and verified test results, [**docs/building-and-running.md**](docs/building-and-running.md) for build prerequisites, [**docs/packaging-and-deployment.md**](docs/packaging-and-deployment.md) for distributable packages (**Flatpak**, **Windows Inno Installer**, **macOS `.dmg`**, **iPadOS**, and **Android**), [**docs/architecture-and-interop.md**](docs/architecture-and-interop.md) for crate boundaries & `.rnote`/`.inkbook` specs, [**docs/user-guide.md**](docs/user-guide.md) for shortcuts & settings, and [**CHANGELOG.md**](CHANGELOG.md) for release notes.
 
 ---
 
@@ -35,9 +35,12 @@ just test                 # Run unit, property, headless UI, PDF, FFI, and scree
 just update-screenshots   # Regenerate docs/screenshots/*.png via headless wgpu
 just lint                 # Run cargo clippy (-D warnings), typos, and yamllint
 just deny                 # Check licenses, advisories, and banned crates
-just build                # Build desktop binary
+just check-packaging      # Validate .desktop, AppStream XML, Flatpak YAML, and mobile manifests
+just build                # Build desktop binary (target/debug/rnote-egui)
+just package-linux        # Package Linux release binary, .desktop, AppStream & icon tarball
 just check-ios            # Cross-check aarch64-apple-ios compilation
 just check-android        # Cross-check aarch64-linux-android compilation
+just run                  # Launch desktop app (pass -- file.inkbook/.rnote/.pdf to open)
 ```
 
 See [AGENTS.md](AGENTS.md) for architecture rules, coding standards, and mandatory AI QA/documentation workflows.

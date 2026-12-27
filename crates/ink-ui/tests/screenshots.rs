@@ -327,8 +327,8 @@ fn screenshot_06_semi_infinite_a4_settings() {
     app.document.paper.grid_spacing = 28.0;
     app.document.paper.show_format_borders = true;
     setup_rnote_tabs(&mut app, "semi_infinite_a4", "~/notes/semi-infinite-a4");
-    app.transform.zoom = 0.52;
-    app.transform.offset = egui::vec2(315.0, 108.0);
+    app.transform.zoom = 0.50;
+    app.transform.offset = egui::vec2(360.0, 108.0);
 
     // Draw ink & notes spanning multiple tiled A4 pages horizontally & vertically
     app.document.add_stroke(Stroke::new_text(
@@ -392,7 +392,7 @@ fn screenshot_07_workspace_sidebar_tab() {
     app.document.paper.grid_style = GridStyle::Square;
     setup_rnote_tabs(&mut app, "01-limits", "~/notes/calculus-fall");
     app.transform.zoom = 0.72;
-    app.transform.offset = egui::vec2(315.0, 108.0);
+    app.transform.offset = egui::vec2(360.0, 108.0);
     app.document.add_stroke(sample_wave_stroke(
         80.0,
         240.0,
@@ -427,7 +427,7 @@ fn screenshot_08_spanish_i18n_settings() {
     app.add_tab_label("geometría", "~/notas/geometría");
     app.add_tab_label("apuntes", "~/notas/apuntes");
     app.transform.zoom = 0.72;
-    app.transform.offset = egui::vec2(315.0, 108.0);
+    app.transform.offset = egui::vec2(360.0, 108.0);
     app.document.add_stroke(sample_wave_stroke(
         90.0,
         220.0,

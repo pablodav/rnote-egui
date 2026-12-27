@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-inkbook">
+    <comment>Rnote (egui) Inkbook Document</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.inkbook"/>
+  </mime-type>
+  <mime-type type="application/rnote">
+    <comment>Rnote Document</comment>
+    <sub-class-of type="application/gzip"/>
+    <glob pattern="*.rnote"/>
+  </mime-type>
+</mime-info>

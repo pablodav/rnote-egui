@@ -1,7 +1,7 @@
 //! Rnote-faithful HeaderBar, Document Tabs, Sidebar, ColorPicker, PenOptions, and PenPicker overlays.
 
 use crate::i18n::{BUNDLED_LOCALES, I18n};
-use crate::icons::{Icon, icon_button};
+use crate::icons::{Icon, icon_button, inline_icon};
 use crate::input::{ActiveTool, ShapeToolMode, ToolMode};
 use crate::theme::{RNOTE_SWATCHES, floating_pill_frame, from_egui_color, to_egui_color};
 use crate::{FileDialogRequest, RnoteApp, SecondaryButtonAction, SidebarTab};
@@ -331,13 +331,18 @@ pub fn draw_left_sidebar(app: &mut RnoteApp, ctx: &egui::Context) {
         return;
     }
     let i18n = app.i18n.clone();
+    let sidebar_bg = if app.dark_mode {
+        egui::Color32::from_rgb(34, 34, 39)
+    } else {
+        egui::Color32::from_rgb(245, 245, 248)
+    };
     egui::SidePanel::left("rnote_left_sidebar")
-        .exact_width(248.0)
+        .exact_width(296.0)
         .resizable(false)
         .frame(
             egui::Frame::NONE
-                .fill(ctx.style().visuals.panel_fill)
-                .inner_margin(egui::Margin::symmetric(10, 6))
+                .fill(sidebar_bg)
+                .inner_margin(egui::Margin::symmetric(10, 8))
                 .stroke(egui::Stroke::new(
                     1.0_f32,
                     if app.dark_mode {
@@ -348,57 +353,110 @@ pub fn draw_left_sidebar(app: &mut RnoteApp, ctx: &egui::Context) {
                 )),
         )
         .show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.set_max_width(228.0);
-                ui.spacing_mut().item_spacing.y = 2.0;
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_max_width(262.0);
+                    ui.spacing_mut().item_spacing.y = 5.0;
 
-                // Rnote-faithful segmented sidebar tab switcher: Workspace | Settings
-                ui.horizontal(|ui| {
-                    ui.columns(2, |cols| {
-                        let ws_label = i18n.tr("Workspace");
-                        let ws_resp = cols[0].centered_and_justified(|ui| {
-                            ui.selectable_label(app.sidebar_tab == SidebarTab::Workspace, ws_label)
-                        });
-                        ws_resp.inner.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::WidgetType::Button,
-                                true,
-                                "Workspace Tab",
-                            )
-                        });
-                        if ws_resp.inner.clicked() {
-                            app.sidebar_tab = SidebarTab::Workspace;
-                            app.refresh_workspace_files();
-                        }
+                    // Libadwaita segmented view switcher: [Workspace | Settings] with symbolic icons
+                    let tab_bg = if app.dark_mode {
+                        egui::Color32::from_rgb(44, 44, 52)
+                    } else {
+                        egui::Color32::from_rgb(230, 231, 236)
+                    };
+                    egui::Frame::NONE
+                        .fill(tab_bg)
+                        .corner_radius(egui::CornerRadius::same(10))
+                        .inner_margin(egui::Margin::same(3))
+                        .show(ui, |ui| {
+                            ui.set_width(256.0);
+                            ui.columns(2, |cols| {
+                                if adw_sidebar_tab_button(
+                                    &mut cols[0],
+                                    app.dark_mode,
+                                    app.sidebar_tab == SidebarTab::Workspace,
+                                    Icon::Workspace,
+                                    i18n.tr("Workspace"),
+                                    "Workspace Tab",
+                                )
+                                .clicked()
+                                {
+                                    app.sidebar_tab = SidebarTab::Workspace;
+                                    app.refresh_workspace_files();
+                                }
 
-                        let st_label = i18n.tr("Settings");
-                        let st_resp = cols[1].centered_and_justified(|ui| {
-                            ui.selectable_label(app.sidebar_tab == SidebarTab::Settings, st_label)
+                                if adw_sidebar_tab_button(
+                                    &mut cols[1],
+                                    app.dark_mode,
+                                    app.sidebar_tab == SidebarTab::Settings,
+                                    Icon::Settings,
+                                    i18n.tr("Settings"),
+                                    "Settings Tab",
+                                )
+                                .clicked()
+                                {
+                                    app.sidebar_tab = SidebarTab::Settings;
+                                }
+                            });
                         });
-                        st_resp.inner.widget_info(|| {
-                            egui::WidgetInfo::labeled(
-                                egui::WidgetType::Button,
-                                true,
-                                "Settings Tab",
-                            )
-                        });
-                        if st_resp.inner.clicked() {
-                            app.sidebar_tab = SidebarTab::Settings;
+                    ui.add_space(4.0);
+
+                    match app.sidebar_tab {
+                        SidebarTab::Workspace => {
+                            draw_workspace_sidebar_tab(app, &i18n, ui);
                         }
-                    });
+                        SidebarTab::Settings => {
+                            draw_settings_sidebar_tab(app, &i18n, ctx, ui);
+                        }
+                    }
                 });
-                ui.add_space(2.0);
-
-                match app.sidebar_tab {
-                    SidebarTab::Workspace => {
-                        draw_workspace_sidebar_tab(app, &i18n, ui);
-                    }
-                    SidebarTab::Settings => {
-                        draw_settings_sidebar_tab(app, &i18n, ctx, ui);
-                    }
-                }
-            });
         });
+}
+
+fn adw_sidebar_tab_button(
+    ui: &mut egui::Ui,
+    dark_mode: bool,
+    selected: bool,
+    icon: Icon,
+    label: &str,
+    a11y_label: &str,
+) -> egui::Response {
+    let fill = if selected {
+        if dark_mode {
+            egui::Color32::from_rgb(62, 62, 72)
+        } else {
+            egui::Color32::WHITE
+        }
+    } else {
+        egui::Color32::TRANSPARENT
+    };
+    let text_color = if selected {
+        ui.visuals().strong_text_color()
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let resp = egui::Frame::NONE
+        .fill(fill)
+        .corner_radius(egui::CornerRadius::same(8))
+        .inner_margin(egui::Margin::symmetric(6, 5))
+        .show(ui, |ui| {
+            ui.set_min_width(114.0);
+            ui.horizontal(|ui| {
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Image::new(icon.source())
+                        .fit_to_exact_size(egui::vec2(14.0, 14.0))
+                        .tint(text_color),
+                );
+                ui.add_space(3.0);
+                ui.label(egui::RichText::new(label).size(12.0).color(text_color));
+            });
+        })
+        .response
+        .interact(egui::Sense::click());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y_label));
+    resp
 }
 
 fn draw_workspace_sidebar_tab(app: &mut RnoteApp, i18n: &I18n, ui: &mut egui::Ui) {
@@ -413,42 +471,67 @@ fn draw_workspace_sidebar_tab(app: &mut RnoteApp, i18n: &I18n, ui: &mut egui::Ui
         |p| p.display().to_string(),
     );
 
-    sidebar_card(ui, app.dark_mode, i18n.tr("Workspace Directory"), |ui| {
-        ui.label(egui::RichText::new(dir_name).strong().size(12.5));
-        ui.label(
-            egui::RichText::new(dir_path)
-                .size(10.0)
-                .color(ui.visuals().weak_text_color()),
-        );
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.button(i18n.tr("Open Folder…")).clicked() {
-                app.request_file_action(FileDialogRequest::SelectWorkspaceFolder);
-            }
-            if ui.button(i18n.tr("Refresh")).clicked() {
-                app.refresh_workspace_files();
-            }
-        });
-    });
+    adw_preferences_group(
+        ui,
+        app.dark_mode,
+        i18n.tr("Workspace Directory"),
+        None,
+        |ui| {
+            adw_custom_row(ui, |ui| {
+                ui.horizontal(|ui| {
+                    inline_icon(ui, Icon::Folder, 18.0);
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.label(egui::RichText::new(dir_name).strong().size(12.5));
+                        ui.label(
+                            egui::RichText::new(dir_path)
+                                .size(10.5)
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                    });
+                });
+            });
+            adw_divider(ui, app.dark_mode);
+            adw_custom_row(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button(i18n.tr("Open Folder…")).clicked() {
+                        app.request_file_action(FileDialogRequest::SelectWorkspaceFolder);
+                    }
+                    if ui.button(i18n.tr("Refresh")).clicked() {
+                        app.refresh_workspace_files();
+                    }
+                });
+            });
+        },
+    );
 
-    ui.add_space(8.0);
+    ui.add_space(6.0);
 
-    sidebar_card(ui, app.dark_mode, i18n.tr("Notebooks & PDFs"), |ui| {
+    adw_preferences_group(ui, app.dark_mode, i18n.tr("Notebooks & PDFs"), None, |ui| {
         if app.workspace_files.is_empty() {
-            ui.label(
-                egui::RichText::new(
-                    i18n.tr("No .inkbook, .rnote, or .pdf files found in this folder."),
-                )
-                .size(11.0)
-                .color(ui.visuals().weak_text_color()),
-            );
-            ui.add_space(4.0);
-            if ui.button(i18n.tr("Open Document…")).clicked() {
-                app.request_file_action(FileDialogRequest::OpenDocument);
-            }
+            adw_custom_row(ui, |ui| {
+                ui.vertical(|ui| {
+                    ui.label(
+                        egui::RichText::new(
+                            i18n.tr("No .inkbook, .rnote, or .pdf files found in this folder."),
+                        )
+                        .size(11.5)
+                        .color(ui.visuals().weak_text_color()),
+                    );
+                    ui.add_space(6.0);
+                    if ui.button(i18n.tr("Open Document…")).clicked() {
+                        app.request_file_action(FileDialogRequest::OpenDocument);
+                    }
+                });
+            });
         } else {
             let mut clicked_path = None;
-            for path in &app.workspace_files {
+            let total = app.workspace_files.len();
+            for (idx, path) in app.workspace_files.iter().enumerate() {
+                if idx > 0 {
+                    adw_divider(ui, app.dark_mode);
+                }
                 let name = path
                     .file_name()
                     .and_then(|n| n.to_str())
@@ -459,11 +542,18 @@ fn draw_workspace_sidebar_tab(app: &mut RnoteApp, i18n: &I18n, ui: &mut egui::Ui
                     .unwrap_or("")
                     .to_ascii_uppercase();
                 let is_active = app.active_file_path.as_ref() == Some(path);
-                if ui
-                    .selectable_label(is_active, format!("[{ext}] {name}"))
-                    .clicked()
-                {
-                    clicked_path = Some(path.clone());
+                let row_label = format!("[{ext}] {name}");
+                adw_custom_row(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        inline_icon(ui, Icon::Document, 14.0);
+                        ui.add_space(4.0);
+                        if ui.selectable_label(is_active, &row_label).clicked() {
+                            clicked_path = Some(path.clone());
+                        }
+                    });
+                });
+                if idx + 1 == total {
+                    ui.add_space(1.0);
                 }
             }
             if let Some(path) = clicked_path {
@@ -479,171 +569,12 @@ fn draw_settings_sidebar_tab(
     ctx: &egui::Context,
     ui: &mut egui::Ui,
 ) {
-    sidebar_card(ui, app.dark_mode, i18n.tr("Page Format"), |ui| {
-        let cur_format = app.document.paper.page_format;
-        let cur_orient = app.document.paper.orientation;
-        let (pw, ph) = cur_format.size_px(cur_orient);
-        ui.horizontal(|ui| {
-            ui.label(i18n.tr("Format"));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(
-                    egui::RichText::new(format!("{pw:.0} × {ph:.0} px"))
-                        .size(10.0)
-                        .color(ui.visuals().weak_text_color()),
-                );
-            });
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let presets = [
-                PageFormat::A4,
-                PageFormat::A3,
-                PageFormat::A5,
-                PageFormat::A6,
-                PageFormat::A2,
-                PageFormat::UsLetter,
-                PageFormat::UsLegal,
-                PageFormat::Custom {
-                    width: app.custom_format_width,
-                    height: app.custom_format_height,
-                },
-            ];
-            for fmt in presets {
-                let selected = std::mem::discriminant(&cur_format) == std::mem::discriminant(&fmt);
-                let label = match fmt {
-                    PageFormat::UsLetter => tr_compact(i18n, "US Letter", "US letter"),
-                    PageFormat::UsLegal => tr_compact(i18n, "US Legal", "US legal"),
-                    PageFormat::Custom { .. } => i18n.tr("Custom"),
-                    _ => fmt.label(),
-                };
-                if ui.selectable_label(selected, label).clicked() {
-                    app.document.paper.apply_format(fmt, cur_orient);
-                }
-            }
-        });
-
-        ui.horizontal(|ui| {
-            if ui
-                .selectable_label(cur_orient == PageOrientation::Portrait, i18n.tr("Portrait"))
-                .clicked()
-            {
-                app.document
-                    .paper
-                    .apply_format(cur_format, PageOrientation::Portrait);
-            }
-            if ui
-                .selectable_label(
-                    cur_orient == PageOrientation::Landscape,
-                    i18n.tr("Landscape"),
-                )
-                .clicked()
-            {
-                app.document
-                    .paper
-                    .apply_format(cur_format, PageOrientation::Landscape);
-            }
-        });
-
-        if matches!(app.document.paper.page_format, PageFormat::Custom { .. }) {
-            ui.horizontal(|ui| {
-                ui.label("W:");
-                let w_chg = ui
-                    .add(egui::DragValue::new(&mut app.custom_format_width).range(200.0..=4000.0))
-                    .changed();
-                ui.label("H:");
-                let h_chg = ui
-                    .add(egui::DragValue::new(&mut app.custom_format_height).range(200.0..=4000.0))
-                    .changed();
-                if w_chg || h_chg {
-                    app.document.paper.apply_format(
-                        PageFormat::Custom {
-                            width: app.custom_format_width,
-                            height: app.custom_format_height,
-                        },
-                        cur_orient,
-                    );
-                }
-            });
-        }
-
-        ui.checkbox(
-            &mut app.document.paper.show_format_borders,
-            i18n.tr("Show Format Borders"),
-        );
-    });
-
-    ui.add_space(2.0);
-
-    sidebar_card(ui, app.dark_mode, i18n.tr("Document"), |ui| {
-        ui.label(i18n.tr("Document Layout"));
-        let cur_kind = app.document.paper.layout.kind();
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for (kind, en_label, msgid) in [
-                (LayoutKind::SemiInfinite, "Semi-Infinite", "Semi Infinite"),
-                (
-                    LayoutKind::ContinuousVertical,
-                    "Continuous",
-                    "Continuous Vertical",
-                ),
-                (LayoutKind::FixedSize, "Fixed Size", "Fixed Size"),
-                (LayoutKind::Infinite, "Infinite", "Infinite"),
-            ] {
-                if ui
-                    .selectable_label(cur_kind == kind, tr_compact(i18n, en_label, msgid))
-                    .clicked()
-                {
-                    app.document.paper.apply_layout(kind);
-                }
-            }
-        });
-
-        ui.label(i18n.tr("Pattern"));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for (style, en_label, msgid) in [
-                (GridStyle::Square, "Grid", "Grid"),
-                (GridStyle::Dots, "Dots", "Dots"),
-                (GridStyle::Lined, "Lines", "Lines"),
-                (GridStyle::IsometricGrid, "IsoGrid", "Isometric Grid"),
-                (GridStyle::IsometricDots, "IsoDots", "Isometric Dots"),
-                (GridStyle::None, "None", "None"),
-            ] {
-                ui.selectable_value(
-                    &mut app.document.paper.grid_style,
-                    style,
-                    tr_compact(i18n, en_label, msgid),
-                );
-            }
-        });
-        ui.label(format!(
-            "{}: {:.0} px",
-            i18n.tr("Grid Spacing"),
-            app.document.paper.grid_spacing
-        ));
-        ui.spacing_mut().slider_width = 204.0;
-        ui.add(
-            egui::Slider::new(&mut app.document.paper.grid_spacing, 16.0..=64.0).show_value(false),
-        );
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(
-                &mut app.show_origin_indicator,
-                tr_compact(i18n, "Origin ×", "Show Origin Indicator"),
-            );
-            if ui.button(i18n.tr("Invert Colors")).clicked() {
-                app.invert_color_brightness();
-            }
-        });
-    });
-
-    ui.add_space(2.0);
-
-    sidebar_card(ui, app.dark_mode, i18n.tr("Workspace & Input"), |ui| {
-        ui.horizontal_wrapped(|ui| {
-            ui.label(i18n.tr("Language"));
+    // 1. General
+    adw_preferences_group(ui, app.dark_mode, i18n.tr("General"), None, |ui| {
+        adw_action_row(ui, i18n.tr("Language"), None, |ui| {
             let mut next_locale: Option<&'static str> = None;
-            egui::ComboBox::from_id_salt("rnote_language_combo")
-                .width(118.0)
+            let resp = egui::ComboBox::from_id_salt("rnote_language_combo")
+                .width(112.0)
                 .selected_text(i18n.locale_display_name())
                 .show_ui(ui, |ui| {
                     for &(code, name, _) in BUNDLED_LOCALES {
@@ -652,88 +583,610 @@ fn draw_settings_sidebar_tab(
                         }
                     }
                 });
+            resp.response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Language Select")
+            });
             if let Some(code) = next_locale {
                 app.set_locale(code);
             }
         });
-        ui.checkbox(
-            &mut app.right_handed_palette_on_right,
-            i18n.tr("Right-handed Tools"),
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(ui, i18n.tr("Right-handed Tools"), None, |ui| {
+            adw_switch(
+                ui,
+                app.dark_mode,
+                &mut app.right_handed_palette_on_right,
+                i18n.tr("Right-handed Tools"),
+            );
+        });
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(
+            ui,
+            tr_compact(i18n, "Touch Drawing", "Draw With _Touch Input"),
+            None,
+            |ui| {
+                adw_switch(
+                    ui,
+                    app.dark_mode,
+                    &mut app.input.touch_drawing,
+                    tr_compact(i18n, "Touch Drawing", "Draw With _Touch Input"),
+                );
+            },
         );
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(
-                &mut app.input.touch_drawing,
-                tr_compact(i18n, "Touch Draw", "Draw With _Touch Input"),
-            );
-            ui.checkbox(
-                &mut app.input.block_pinch_zoom,
-                tr_compact(i18n, "No Pinch", "Block Pinch to _Zoom"),
-            );
-        });
-        ui.label(i18n.tr("Secondary Button"));
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for (action, msgid) in [
-                (SecondaryButtonAction::Eraser, "Eraser"),
-                (SecondaryButtonAction::Pan, "Move"),
-                (SecondaryButtonAction::None, "None"),
-            ] {
-                ui.selectable_value(&mut app.secondary_button_action, action, i18n.tr(msgid));
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(
+            ui,
+            tr_compact(i18n, "Block Pinch Zoom", "Block Pinch to _Zoom"),
+            None,
+            |ui| {
+                adw_switch(
+                    ui,
+                    app.dark_mode,
+                    &mut app.input.block_pinch_zoom,
+                    tr_compact(i18n, "Block Pinch Zoom", "Block Pinch to _Zoom"),
+                );
+            },
+        );
+    });
+
+    ui.add_space(4.0);
+
+    // 2. Page Format (with Restore icon header button)
+    let mut reset_requested = false;
+    adw_preferences_group(
+        ui,
+        app.dark_mode,
+        i18n.tr("Page Format"),
+        Some((Icon::Restore, i18n.tr("Reset Format"), &mut reset_requested)),
+        |ui| {
+            let cur_format = app.document.paper.page_format;
+            let cur_orient = app.document.paper.orientation;
+            let (pw, ph) = cur_format.size_px(cur_orient);
+            let cur_fmt_label = match cur_format {
+                PageFormat::UsLetter => tr_compact(i18n, "US Letter", "US letter"),
+                PageFormat::UsLegal => tr_compact(i18n, "US Legal", "US legal"),
+                PageFormat::Custom { .. } => i18n.tr("Custom"),
+                _ => cur_format.label(),
+            };
+            let size_sub = format!("{pw:.0} × {ph:.0} px");
+
+            adw_action_row(ui, i18n.tr("Format"), Some(&size_sub), |ui| {
+                let presets = [
+                    PageFormat::A4,
+                    PageFormat::A3,
+                    PageFormat::A5,
+                    PageFormat::A6,
+                    PageFormat::A2,
+                    PageFormat::UsLetter,
+                    PageFormat::UsLegal,
+                    PageFormat::Custom {
+                        width: app.custom_format_width,
+                        height: app.custom_format_height,
+                    },
+                ];
+                let mut next_fmt = None;
+                let resp = egui::ComboBox::from_id_salt("rnote_page_format_combo")
+                    .width(112.0)
+                    .selected_text(cur_fmt_label)
+                    .show_ui(ui, |ui| {
+                        for fmt in presets {
+                            let selected =
+                                std::mem::discriminant(&cur_format) == std::mem::discriminant(&fmt);
+                            let label = match fmt {
+                                PageFormat::UsLetter => tr_compact(i18n, "US Letter", "US letter"),
+                                PageFormat::UsLegal => tr_compact(i18n, "US Legal", "US legal"),
+                                PageFormat::Custom { .. } => i18n.tr("Custom"),
+                                _ => fmt.label(),
+                            };
+                            if ui.selectable_label(selected, label).clicked() {
+                                next_fmt = Some(fmt);
+                            }
+                        }
+                    });
+                resp.response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Format Select")
+                });
+                if let Some(fmt) = next_fmt {
+                    app.document.paper.apply_format(fmt, cur_orient);
+                }
+            });
+
+            if matches!(app.document.paper.page_format, PageFormat::Custom { .. }) {
+                adw_divider(ui, app.dark_mode);
+                adw_custom_row(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label("W:");
+                        let w_chg = ui
+                            .add(
+                                egui::DragValue::new(&mut app.custom_format_width)
+                                    .range(200.0..=4000.0),
+                            )
+                            .changed();
+                        ui.label("H:");
+                        let h_chg = ui
+                            .add(
+                                egui::DragValue::new(&mut app.custom_format_height)
+                                    .range(200.0..=4000.0),
+                            )
+                            .changed();
+                        if w_chg || h_chg {
+                            app.document.paper.apply_format(
+                                PageFormat::Custom {
+                                    width: app.custom_format_width,
+                                    height: app.custom_format_height,
+                                },
+                                cur_orient,
+                            );
+                        }
+                    });
+                });
+            }
+
+            adw_divider(ui, app.dark_mode);
+            adw_action_row(ui, i18n.tr("Orientation"), None, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    if ui
+                        .selectable_label(
+                            cur_orient == PageOrientation::Landscape,
+                            i18n.tr("Landscape"),
+                        )
+                        .clicked()
+                    {
+                        app.document
+                            .paper
+                            .apply_format(cur_format, PageOrientation::Landscape);
+                    }
+                    if ui
+                        .selectable_label(
+                            cur_orient == PageOrientation::Portrait,
+                            i18n.tr("Portrait"),
+                        )
+                        .clicked()
+                    {
+                        app.document
+                            .paper
+                            .apply_format(cur_format, PageOrientation::Portrait);
+                    }
+                });
+            });
+        },
+    );
+    if reset_requested {
+        app.document.paper.reset_format_defaults();
+    }
+
+    ui.add_space(4.0);
+
+    // 3. Document (Layout, Borders, Colors, Pattern, Spacing, Origin, Invert Colors)
+    adw_preferences_group(ui, app.dark_mode, i18n.tr("Document"), None, |ui| {
+        let cur_kind = app.document.paper.layout.kind();
+        let layouts = [
+            (LayoutKind::SemiInfinite, "Semi-Infinite", "Semi Infinite"),
+            (
+                LayoutKind::ContinuousVertical,
+                "Continuous",
+                "Continuous Vertical",
+            ),
+            (LayoutKind::FixedSize, "Fixed Size", "Fixed Size"),
+            (LayoutKind::Infinite, "Infinite", "Infinite"),
+        ];
+        let cur_layout_label = layouts
+            .iter()
+            .find(|(k, _, _)| *k == cur_kind)
+            .map_or("Semi-Infinite", |(_, en, msgid)| {
+                tr_compact(i18n, en, msgid)
+            });
+
+        adw_action_row(ui, i18n.tr("Document Layout"), None, |ui| {
+            let mut next_kind = None;
+            let resp = egui::ComboBox::from_id_salt("rnote_layout_combo")
+                .width(108.0)
+                .selected_text(cur_layout_label)
+                .show_ui(ui, |ui| {
+                    for (kind, en_label, msgid) in layouts {
+                        if ui
+                            .selectable_label(cur_kind == kind, tr_compact(i18n, en_label, msgid))
+                            .clicked()
+                        {
+                            next_kind = Some(kind);
+                        }
+                    }
+                });
+            resp.response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Layout Select")
+            });
+            if let Some(kind) = next_kind {
+                app.document.paper.apply_layout(kind);
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(i18n.tr("Origin (0,0)")).clicked() {
-                app.return_to_origin();
+
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(ui, i18n.tr("Show Format Borders"), None, |ui| {
+            adw_switch(
+                ui,
+                app.dark_mode,
+                &mut app.document.paper.show_format_borders,
+                i18n.tr("Show Format Borders"),
+            );
+        });
+
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(ui, i18n.tr("Format Border Color"), None, |ui| {
+            adw_color_swatch_button(
+                ui,
+                app.dark_mode,
+                "rnote_border_color_btn",
+                &mut app.document.paper.format_border_color,
+                i18n.tr("Format Border Color"),
+            );
+        });
+
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(ui, i18n.tr("Background Color"), None, |ui| {
+            adw_color_swatch_button(
+                ui,
+                app.dark_mode,
+                "rnote_bg_color_btn",
+                &mut app.document.paper.background,
+                i18n.tr("Background Color"),
+            );
+        });
+
+        let patterns = [
+            (GridStyle::Square, "Grid", "Grid"),
+            (GridStyle::Dots, "Dots", "Dots"),
+            (GridStyle::Lined, "Lines", "Lines"),
+            (GridStyle::IsometricGrid, "IsoGrid", "Isometric Grid"),
+            (GridStyle::IsometricDots, "IsoDots", "Isometric Dots"),
+            (GridStyle::None, "None", "None"),
+        ];
+        let cur_pat_label = patterns
+            .iter()
+            .find(|(s, _, _)| *s == app.document.paper.grid_style)
+            .map_or("Grid", |(_, en, msgid)| tr_compact(i18n, en, msgid));
+
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(ui, i18n.tr("Pattern"), None, |ui| {
+            let mut next_pat = None;
+            let resp = egui::ComboBox::from_id_salt("rnote_pattern_combo")
+                .width(108.0)
+                .selected_text(cur_pat_label)
+                .show_ui(ui, |ui| {
+                    for (style, en_label, msgid) in patterns {
+                        if ui
+                            .selectable_label(
+                                app.document.paper.grid_style == style,
+                                tr_compact(i18n, en_label, msgid),
+                            )
+                            .clicked()
+                        {
+                            next_pat = Some(style);
+                        }
+                    }
+                });
+            resp.response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Pattern Select")
+            });
+            if let Some(style) = next_pat {
+                app.document.paper.grid_style = style;
             }
-            if ui.button(i18n.tr("Clear Doc")).clicked() {
-                app.clear_document();
-            }
+        });
+
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(ui, i18n.tr("Pattern Color"), None, |ui| {
+            adw_color_swatch_button(
+                ui,
+                app.dark_mode,
+                "rnote_pattern_color_btn",
+                &mut app.document.paper.grid_color,
+                i18n.tr("Pattern Color"),
+            );
+        });
+
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(ui, i18n.tr("Pattern Spacing"), None, |ui| {
+            adw_stepper(
+                ui,
+                app.dark_mode,
+                &mut app.document.paper.grid_spacing,
+                16.0..=64.0,
+                4.0,
+            );
+        });
+
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(
+            ui,
+            tr_compact(i18n, "Origin Indicator", "Show Origin Indicator"),
+            None,
+            |ui| {
+                adw_switch(
+                    ui,
+                    app.dark_mode,
+                    &mut app.show_origin_indicator,
+                    tr_compact(i18n, "Origin Indicator", "Show Origin Indicator"),
+                );
+            },
+        );
+
+        adw_divider(ui, app.dark_mode);
+        adw_custom_row(ui, |ui| {
+            ui.centered_and_justified(|ui| {
+                if ui.button(i18n.tr("Invert Colors")).clicked() {
+                    app.invert_color_brightness();
+                }
+            });
+        });
+    });
+
+    ui.add_space(4.0);
+
+    // 4. Button Shortcuts & Quick Canvas Actions
+    adw_preferences_group(ui, app.dark_mode, i18n.tr("Button Shortcuts"), None, |ui| {
+        let actions = [
+            (SecondaryButtonAction::Eraser, "Eraser"),
+            (SecondaryButtonAction::Pan, "Move"),
+            (SecondaryButtonAction::None, "None"),
+        ];
+        let cur_action_label = actions
+            .iter()
+            .find(|(a, _)| *a == app.secondary_button_action)
+            .map_or("Eraser", |(_, msgid)| i18n.tr(msgid));
+
+        adw_custom_row(ui, |ui| {
+            ui.horizontal(|ui| {
+                inline_icon(ui, Icon::MouseButtonSecondary, 16.0);
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(i18n.tr("Secondary Button")).size(12.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let mut next_act = None;
+                    let resp = egui::ComboBox::from_id_salt("rnote_secondary_btn_combo")
+                        .width(96.0)
+                        .selected_text(cur_action_label)
+                        .show_ui(ui, |ui| {
+                            for (action, msgid) in actions {
+                                if ui
+                                    .selectable_label(
+                                        app.secondary_button_action == action,
+                                        i18n.tr(msgid),
+                                    )
+                                    .clicked()
+                                {
+                                    next_act = Some(action);
+                                }
+                            }
+                        });
+                    resp.response.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::ComboBox,
+                            true,
+                            "Secondary Button Select",
+                        )
+                    });
+                    if let Some(act) = next_act {
+                        app.secondary_button_action = act;
+                    }
+                });
+            });
+        });
+
+        adw_divider(ui, app.dark_mode);
+        adw_action_row(ui, i18n.tr("Canvas Actions"), None, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if ui.button(i18n.tr("Clear Doc")).clicked() {
+                    app.clear_document();
+                }
+                if ui.button(i18n.tr("Origin (0,0)")).clicked() {
+                    app.return_to_origin();
+                }
+            });
         });
     });
 
     if !app.pdf_doc.pages.is_empty() {
-        ui.add_space(2.0);
-        sidebar_card(ui, app.dark_mode, i18n.tr("PDF Textbook"), |ui| {
+        ui.add_space(4.0);
+        adw_preferences_group(ui, app.dark_mode, i18n.tr("PDF Textbook"), None, |ui| {
             let center_world = app.transform.screen_to_world(ctx.screen_rect().center());
             let current = app.pdf_doc.page_at_y(center_world.y).unwrap_or(0);
-            ui.horizontal(|ui| {
-                if ui.button("<").clicked() && current > 0 {
-                    app.jump_to_pdf_page(current - 1, ctx.screen_rect().size());
-                }
-                ui.label(format!(
-                    "{} {} / {}",
-                    i18n.tr("Page"),
-                    current + 1,
-                    app.pdf_doc.pages.len()
-                ));
-                if ui.button(">").clicked() && current + 1 < app.pdf_doc.pages.len() {
-                    app.jump_to_pdf_page(current + 1, ctx.screen_rect().size());
-                }
+            adw_action_row(ui, i18n.tr("Page"), None, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button(">").clicked() && current + 1 < app.pdf_doc.pages.len() {
+                        app.jump_to_pdf_page(current + 1, ctx.screen_rect().size());
+                    }
+                    ui.label(format!("{} / {}", current + 1, app.pdf_doc.pages.len()));
+                    if ui.button("<").clicked() && current > 0 {
+                        app.jump_to_pdf_page(current - 1, ctx.screen_rect().size());
+                    }
+                });
             });
         });
     }
 }
 
-fn sidebar_card(
+fn adw_preferences_group(
     ui: &mut egui::Ui,
     dark_mode: bool,
     title: &str,
+    header_action: Option<(Icon, &str, &mut bool)>,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
-    ui.label(egui::RichText::new(title).strong().size(12.0));
+    ui.horizontal(|ui| {
+        ui.set_max_width(260.0);
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(title).strong().size(12.5));
+        if let Some((icon, tooltip, clicked_flag)) = header_action {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if icon_button(ui, icon, false, tooltip).clicked() {
+                    *clicked_flag = true;
+                }
+            });
+        }
+    });
+    let card_fill = if dark_mode {
+        egui::Color32::from_rgb(46, 46, 54)
+    } else {
+        egui::Color32::WHITE
+    };
+    let card_border = if dark_mode {
+        egui::Color32::from_rgb(64, 64, 74)
+    } else {
+        egui::Color32::from_rgb(225, 226, 232)
+    };
     egui::Frame::NONE
-        .fill(if dark_mode {
-            egui::Color32::from_rgb(46, 46, 54)
-        } else {
-            egui::Color32::from_rgb(241, 242, 246)
-        })
-        .corner_radius(egui::CornerRadius::same(10))
-        .inner_margin(egui::Margin::symmetric(8, 4))
+        .fill(card_fill)
+        .stroke(egui::Stroke::new(1.0_f32, card_border))
+        .corner_radius(egui::CornerRadius::same(12))
+        .inner_margin(egui::Margin::symmetric(0, 2))
         .show(ui, |ui| {
-            ui.set_width(210.0);
-            ui.set_max_width(210.0);
-            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.set_width(260.0);
+            ui.set_max_width(260.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
             add_contents(ui);
+        });
+}
+
+fn adw_divider(ui: &mut egui::Ui, dark_mode: bool) {
+    let color = if dark_mode {
+        egui::Color32::from_rgb(58, 58, 68)
+    } else {
+        egui::Color32::from_rgb(233, 234, 238)
+    };
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(260.0, 1.0), egui::Sense::hover());
+    ui.painter().line_segment(
+        [
+            egui::pos2(rect.min.x + 12.0, rect.center().y),
+            egui::pos2(rect.max.x - 12.0, rect.center().y),
+        ],
+        egui::Stroke::new(1.0_f32, color),
+    );
+}
+
+fn adw_custom_row(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(12, 6))
+        .show(ui, |ui| {
+            ui.set_width(236.0);
+            add_contents(ui);
+        });
+}
+
+fn adw_action_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    subtitle: Option<&str>,
+    add_suffix: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(12, 5))
+        .show(ui, |ui| {
+            ui.set_width(236.0);
+            ui.horizontal(|ui| {
+                if let Some(sub) = subtitle {
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.label(egui::RichText::new(title).size(12.0));
+                        ui.label(
+                            egui::RichText::new(sub)
+                                .size(10.0)
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                    });
+                } else {
+                    ui.label(egui::RichText::new(title).size(12.0));
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    add_suffix(ui);
+                });
+            });
+        });
+}
+
+fn adw_switch(
+    ui: &mut egui::Ui,
+    dark_mode: bool,
+    on: &mut bool,
+    a11y_label: &str,
+) -> egui::Response {
+    let desired_size = egui::vec2(38.0, 21.0);
+    let (rect, mut response) = ui.allocate_exact_size(desired_size, egui::Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, a11y_label)
+    });
+    if ui.is_rect_visible(rect) {
+        let track_color = if *on {
+            egui::Color32::from_rgb(53, 132, 228)
+        } else if dark_mode {
+            egui::Color32::from_rgb(86, 86, 98)
+        } else {
+            egui::Color32::from_rgb(194, 196, 204)
+        };
+        let radius = rect.height() * 0.5;
+        ui.painter()
+            .rect_filled(rect, egui::CornerRadius::same(11), track_color);
+        let thumb_x = if *on {
+            rect.max.x - radius
+        } else {
+            rect.min.x + radius
+        };
+        ui.painter().circle_filled(
+            egui::pos2(thumb_x, rect.center().y),
+            radius - 2.5,
+            egui::Color32::WHITE,
+        );
+    }
+    response
+}
+
+fn adw_color_swatch_button(
+    ui: &mut egui::Ui,
+    dark_mode: bool,
+    id_salt: &str,
+    color: &mut Color,
+    tooltip: &str,
+) {
+    let mut srgba = to_egui_color(*color);
+    let resp = ui.color_edit_button_srgba(&mut srgba);
+    if resp.changed() {
+        *color = from_egui_color(srgba);
+    }
+    let _ = (dark_mode, id_salt);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, true, tooltip));
+    resp.on_hover_text(tooltip);
+}
+
+fn adw_stepper(
+    ui: &mut egui::Ui,
+    dark_mode: bool,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    step: f64,
+) {
+    let border = if dark_mode {
+        egui::Color32::from_gray(80)
+    } else {
+        egui::Color32::from_gray(205)
+    };
+    egui::Frame::NONE
+        .stroke(egui::Stroke::new(1.0_f32, border))
+        .corner_radius(egui::CornerRadius::same(7))
+        .inner_margin(egui::Margin::symmetric(4, 2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if ui.small_button("+").clicked() {
+                    *value = (*value + step).clamp(*range.start(), *range.end());
+                }
+                ui.label(egui::RichText::new(format!("{value:.0} px")).size(11.5));
+                if ui.small_button("−").clicked() {
+                    *value = (*value - step).clamp(*range.start(), *range.end());
+                }
+            });
         });
 }
 

@@ -30,6 +30,28 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      - name: Spellcheck (typos)
+        uses: crate-ci/typos@v1
+
+      - name: YAML lint
+        run: |
+          sudo apt-get update && sudo apt-get install -y yamllint
+          yamllint .
+
+      - name: Validate Linux & mobile packaging metadata
+        run: |
+          sudo apt-get update && sudo apt-get install -y desktop-file-utils appstream
+          desktop-file-validate packaging/linux/net.flxzt.rnote_egui.desktop
+          appstreamcli validate --no-net packaging/linux/net.flxzt.rnote_egui.metainfo.xml
+          python3 -c "import xml.etree.ElementTree as ET, pathlib; \
+            [ET.fromstring(p.read_text()) for p in [ \
+              pathlib.Path('packaging/linux/net.flxzt.rnote_egui.metainfo.xml'), \
+              pathlib.Path('packaging/linux/net.flxzt.rnote_egui.mime.xml'), \
+              pathlib.Path('packaging/macos/Info.plist'), \
+              pathlib.Path('apps/ios/xcode-host/Info.plist'), \
+              pathlib.Path('apps/android/android-host/AndroidManifest.xml'), \
+              pathlib.Path('apps/android/android-host/res/values/strings.xml')]]"
+
       - name: Cargo Deny
         uses: EmbarkStudios/cargo-deny-action@v2
 
@@ -93,5 +115,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Check Android tablet cdylib target
-        run: cargo check -p rnote-egui-android --target aarch64-linux-android
+      - name: Check Android tablet cdylib target (native-activity & game-activity)
+        run: |
+          cargo check -p rnote-egui-android --target aarch64-linux-android
+          cargo check -p rnote-egui-android --target aarch64-linux-android \
+            --no-default-features --features game-activity

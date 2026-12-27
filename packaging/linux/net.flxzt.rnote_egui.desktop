@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Rnote (egui)
+GenericName=Note Taking App
+Comment=Sketch and take handwritten notes across desktop, iPadOS, and Android
+Exec=rnote-egui %f
+Icon=net.flxzt.rnote_egui
+Terminal=false
+Type=Application
+Categories=Graphics;2DGraphics;VectorGraphics;
+Keywords=notes;handwriting;stylus;sketch;pdf;ink;inkbook;rnote;
+MimeType=application/x-inkbook;application/rnote;application/pdf;
+StartupNotify=true
+StartupWMClass=rnote-egui
+X-GNOME-UsesNotifications=false

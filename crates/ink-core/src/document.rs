@@ -261,6 +261,11 @@ impl PaperConfig {
         self.layout =
             DocumentLayout::from_kind_and_format(kind, self.page_format, self.orientation);
     }
+
+    /// Resets page format and orientation to Rnote's A4 Portrait default while preserving `layout` kind.
+    pub fn reset_format_defaults(&mut self) {
+        self.apply_format(PageFormat::A4, PageOrientation::Portrait);
+    }
 }
 
 impl Default for PaperConfig {

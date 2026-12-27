@@ -83,6 +83,26 @@ pub enum Icon {
     ShapeEllipse,
     /// Arrow shape builder.
     ShapeArrow,
+    /// Workspace browser tab icon.
+    Workspace,
+    /// Settings gear tab icon.
+    Settings,
+    /// Workspace folder icon.
+    Folder,
+    /// Workspace file/document icon.
+    Document,
+    /// Restore/reset preset icon.
+    Restore,
+    /// Stylus primary barrel button icon.
+    StylusButtonPrimary,
+    /// Stylus secondary barrel button icon.
+    StylusButtonSecondary,
+    /// Mouse secondary button icon.
+    MouseButtonSecondary,
+    /// Two-finger touch long-press icon.
+    TouchLongPress,
+    /// Keyboard Ctrl+Space shortcut icon.
+    KeyboardShortcut,
 }
 
 impl Icon {
@@ -169,8 +189,43 @@ impl Icon {
             Self::ShapeArrow => {
                 egui::include_image!("../assets/icons/shapebuilder-arrow-symbolic.svg")
             }
+            Self::Workspace => {
+                egui::include_image!("../assets/icons/workspacebrowser-symbolic.svg")
+            }
+            Self::Settings => egui::include_image!("../assets/icons/settings-symbolic.svg"),
+            Self::Folder => {
+                egui::include_image!("../assets/icons/workspacelistentryicon-folder-symbolic.svg")
+            }
+            Self::Document => {
+                egui::include_image!("../assets/icons/workspacelistentryicon-document-symbolic.svg")
+            }
+            Self::Restore => egui::include_image!("../assets/icons/restore-symbolic.svg"),
+            Self::StylusButtonPrimary => {
+                egui::include_image!("../assets/icons/stylus-button-primary-symbolic.svg")
+            }
+            Self::StylusButtonSecondary => {
+                egui::include_image!("../assets/icons/stylus-button-secondary-symbolic.svg")
+            }
+            Self::MouseButtonSecondary => {
+                egui::include_image!("../assets/icons/mouse-button-secondary-symbolic.svg")
+            }
+            Self::TouchLongPress => {
+                egui::include_image!("../assets/icons/touch-two-finger-long-press-symbolic.svg")
+            }
+            Self::KeyboardShortcut => {
+                egui::include_image!("../assets/icons/keyboard-ctrl-space-shortcut-symbolic.svg")
+            }
         }
     }
+}
+
+/// Renders an inline tinted symbolic icon (`size` x `size`) with the current foreground color.
+pub fn inline_icon(ui: &mut egui::Ui, icon: Icon, size: f32) -> egui::Response {
+    ui.add(
+        egui::Image::new(icon.source())
+            .fit_to_exact_size(egui::vec2(size, size))
+            .tint(ui.visuals().text_color()),
+    )
 }
 
 /// Renders an accessible symbolic icon button tinted to match the active Adwaita theme.

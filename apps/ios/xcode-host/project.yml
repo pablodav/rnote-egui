@@ -1,0 +1,45 @@
+name: RnoteEgui
+options:
+  bundleIdPrefix: net.flxzt
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    PRODUCT_NAME: Rnote (egui)
+    MARKETING_VERSION: 0.1.0
+    CURRENT_PROJECT_VERSION: 1
+    DEVELOPMENT_LANGUAGE: en
+    SWIFT_VERSION: "5.9"
+targets:
+  RnoteEgui:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: RnoteMetalViewController.swift
+      - path: PdfKitBridge.swift
+      - path: Info.plist
+        buildPhase: none
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.flxzt.rnote-egui
+        INFOPLIST_FILE: Info.plist
+        SWIFT_OBJC_BRIDGING_HEADER: RnoteBridge.h
+        LIBRARY_SEARCH_PATHS:
+          - "$(inherited)"
+          - "$(PROJECT_DIR)/../../../target/aarch64-apple-ios/release"
+          - "$(PROJECT_DIR)/../../../target/aarch64-apple-ios-sim/release"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-lrnote_egui_ios"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_BITCODE: "NO"
+    dependencies:
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: PDFKit.framework
+      - sdk: PencilKit.framework
+      - sdk: UniformTypeIdentifiers.framework

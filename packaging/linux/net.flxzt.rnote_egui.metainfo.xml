@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>net.flxzt.rnote_egui</id>
+  <name>Rnote (egui)</name>
+  <summary>Multi-platform vector note taking and PDF annotation app</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description>
+    <p>
+      Rnote (egui) is a multi-platform port and rewrite of the Rnote vector handwriting and PDF annotation application built on pure-Rust eframe/egui/wgpu so it runs natively on Linux, Windows, macOS, iPadOS, and Android tablets while preserving .rnote interoperability alongside a forward-compatible .inkbook ZIP format.
+    </p>
+    <p>Features:</p>
+    <ul>
+      <li>Low-latency pressure- and tilt-sensitive brush, calligraphy, textured, marker, highlighter, eraser, shape builder, laser pointer, and typewriter tools</li>
+      <li>Semi-infinite A4/A3/Letter/Legal/Custom paged grid, lined, dot, and isometric paper backgrounds plus continuous and infinite layouts</li>
+      <li>Pure-Rust PDF textbook import with tile caching and per-page navigation</li>
+      <li>Adwaita-styled workspace browser, format/document settings, color pickers, undo/redo, focus mode, dark mode, and multilingual localization</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">net.flxzt.rnote_egui.desktop</launchable>
+  <url type="homepage">https://github.com/flxzt/rnote</url>
+  <developer id="net.flxzt">
+    <name>Rnote Contributors (Upstream) &amp; Pablo Estigarribia (egui port)</name>
+  </developer>
+  <categories>
+    <category>Office</category>
+    <category>Graphics</category>
+    <category>Education</category>
+  </categories>
+  <provides>
+    <binary>rnote-egui</binary>
+    <mediatype>application/x-inkbook</mediatype>
+    <mediatype>application/rnote</mediatype>
+    <mediatype>application/pdf</mediatype>
+  </provides>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-12-26">
+      <description>
+        <p>Initial multi-platform egui release with pure-Rust rendering, Libadwaita-styled sidebar, .inkbook/.rnote interoperability, and packaging definitions for Flatpak, Windows, macOS, iPadOS, and Android.</p>
+      </description>
+    </release>
+  </releases>
+</component>

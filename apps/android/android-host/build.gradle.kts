@@ -18,7 +18,12 @@ android {
         }
     }
 
-    sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs")
+    sourceSets["main"].apply {
+        manifest.srcFile("AndroidManifest.xml")
+        java.srcDirs(".")
+        res.srcDirs("res")
+        jniLibs.srcDirs("src/main/jniLibs")
+    }
 }
 
 dependencies {

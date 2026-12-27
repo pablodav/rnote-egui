@@ -1320,6 +1320,8 @@ mod tests {
         harness.run();
         assert!(harness.state().sidebar_open);
 
+        harness.get_by_label("Pattern Select").click();
+        harness.run();
         harness.get_by_label("Lines").click();
         harness.run();
         assert_eq!(
@@ -1327,6 +1329,8 @@ mod tests {
             ink_core::GridStyle::Lined
         );
 
+        harness.get_by_label("Layout Select").click();
+        harness.run();
         harness.get_by_label("Infinite").click();
         harness.run();
         assert!(matches!(
@@ -1470,6 +1474,7 @@ mod tests {
             BrushPreset::Fineliner,
         ));
         let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        harness.set_size(egui::vec2(1280.0, 900.0));
         harness.run();
 
         harness.get_by_label("Show/Hide Document Sidebar").click();
@@ -1477,14 +1482,18 @@ mod tests {
         assert!(harness.state().sidebar_open);
         assert_eq!(harness.state().sidebar_tab, SidebarTab::Settings);
 
+        harness.get_by_label("Layout Select").click();
+        harness.run();
         harness.get_by_label("Semi-Infinite").click();
         harness.run();
-        harness.get_by_label("A2").click();
+        harness.get_by_label("Format Select").click();
         harness.run();
-        assert_eq!(harness.state().document.paper.page_format, PageFormat::A2);
         harness.get_by_label("A3").click();
         harness.run();
+        assert_eq!(harness.state().document.paper.page_format, PageFormat::A3);
         harness.get_by_label("Landscape").click();
+        harness.run();
+        harness.get_by_label("Pattern Select").click();
         harness.run();
         harness.get_by_label("Lines").click();
         harness.run();
@@ -1505,6 +1514,10 @@ mod tests {
             }
             other => panic!("expected SemiInfinite layout, got {other:?}"),
         }
+
+        harness.get_by_label("Reset Format").click();
+        harness.run();
+        assert_eq!(harness.state().document.paper.page_format, PageFormat::A4);
 
         harness.get_by_label("Origin (0,0)").click();
         harness.run();
@@ -1550,6 +1563,8 @@ mod tests {
 
         harness.get_by_label("Show/Hide Document Sidebar").click();
         harness.run();
+        harness.get_by_label("Layout Select").click();
+        harness.run();
         harness.get_by_label("Semiinfinito").click();
         harness.run();
         assert_eq!(
@@ -1562,6 +1577,8 @@ mod tests {
         harness.run();
         assert_ne!(harness.state().dark_mode, was_dark);
 
+        harness.get_by_label("Secondary Button Select").click();
+        harness.run();
         harness.get_by_label("Mover").click();
         harness.run();
         assert_eq!(

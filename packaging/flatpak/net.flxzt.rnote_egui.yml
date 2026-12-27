@@ -1,0 +1,47 @@
+---
+id: net.flxzt.rnote_egui
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: rnote-egui
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  - --talk-name=org.freedesktop.portal.Desktop
+modules:
+  - name: rnote-egui
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/rnote-egui/cargo
+    build-commands:
+      - cargo --offline build --release --manifest-path Cargo.toml -p desktop
+      - install -Dm755 target/release/rnote-egui /app/bin/rnote-egui
+      - >-
+        install -Dm644
+        packaging/linux/net.flxzt.rnote_egui.desktop
+        /app/share/applications/net.flxzt.rnote_egui.desktop
+      - >-
+        install -Dm644
+        packaging/linux/net.flxzt.rnote_egui.metainfo.xml
+        /app/share/metainfo/net.flxzt.rnote_egui.metainfo.xml
+      - >-
+        install -Dm644
+        packaging/linux/net.flxzt.rnote_egui.mime.xml
+        /app/share/mime/packages/net.flxzt.rnote_egui.mime.xml
+      - >-
+        install -Dm644
+        packaging/icons/net.flxzt.rnote_egui.svg
+        /app/share/icons/hicolor/scalable/apps/net.flxzt.rnote_egui.svg
+    sources:
+      - type: dir
+        path: ../..
+        # For offline Flathub CI builds, run flatpak-cargo-generator on Cargo.lock
+        # and include cargo-sources.json here.

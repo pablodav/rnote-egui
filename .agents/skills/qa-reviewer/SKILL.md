@@ -17,8 +17,9 @@ Run every command below and NEVER weaken assertions, add `#[ignore]`, or disable
 3. `just test` (`cargo nextest run --workspace` — executes ALL `ink-core`, `ink-ui`, `desktop` `hayro`, `rnote-egui-ios` FFI, and `egui_kittest` `wgpu` screenshot regression tests)
 4. `just deny` (`cargo deny check` — verifies licenses, advisories, and zero banned desktop/C crates)
 5. `just build` (`cargo build -p desktop`)
-6. `just check-ios` (`cargo check -p rnote-egui-ios --target aarch64-apple-ios`)
-7. `just check-android` (`cargo check -p rnote-egui-android --target aarch64-linux-android`)
+6. `just check-packaging` (`desktop-file-validate`, `appstreamcli validate --no-net`, XML/plist/Android manifest validation, `yamllint`)
+7. `just check-ios` (`cargo check -p rnote-egui-ios --target aarch64-apple-ios`)
+8. `just check-android` (`cargo check -p rnote-egui-android --target aarch64-linux-android`)
 
 ## 2. Mandatory Screenshot & Documentation Update Loop
 1. Whenever UI, tools, grids, layouts, page formats, brushes, shapes, PDF rendering, or themes change:

@@ -1,0 +1,128 @@
+# Multi-Platform Packaging & Deployment Guide
+
+Every target in `rnote-egui` uses a distinct application ID (`net.flxzt.rnote_egui` on Linux/Flatpak, `net.flxzt.rnote.egui` on Android, `net.flxzt.rnote-egui` on Apple platforms) so you can install and test `rnote-egui` **side by side** with upstream [**Rnote**](https://github.com/flxzt/rnote) (`com.github.flxzt.rnote`) without conflicts.
+
+---
+
+## 1. Linux (Tarball, XDG Desktop & Flatpak)
+
+Packaging files live in [`packaging/linux/`](../packaging/linux/) and [`packaging/flatpak/`](../packaging/flatpak/).
+
+### Quick Local Archive & XDG Install Bundle
+
+```bash
+just package-linux
+```
+
+This builds `target/release/rnote-egui` and packages it alongside:
+- `packaging/linux/net.flxzt.rnote_egui.desktop`
+- `packaging/linux/net.flxzt.rnote_egui.metainfo.xml`
+- `packaging/linux/net.flxzt.rnote_egui.mime.xml`
+- `packaging/icons/net.flxzt.rnote_egui.svg`
+
+### Validate Linux Metadata
+
+```bash
+just check-packaging
+```
+
+Runs `desktop-file-validate`, `appstreamcli validate --no-net`, XML schema parsing across all XML/plist/Android manifests, and `yamllint`.
+
+### Flatpak Single-File Bundle (`net.flxzt.rnote_egui`)
+
+Install the Freedesktop 24.08 SDK & Rust extension once:
+
+```bash
+flatpak install -y flathub \
+  org.freedesktop.Platform//24.08 \
+  org.freedesktop.Sdk//24.08 \
+  org.freedesktop.Sdk.Extension.rust-stable//24.08
+```
+
+Then build the distributable `.flatpak` bundle cleanly offline using vendored crates:
+
+```bash
+./packaging/flatpak/build-flatpak.sh
+# Outputs: target/rnote-egui-linux-<arch>.flatpak
+```
+
+Install locally to test:
+
+```bash
+flatpak install --user -y target/rnote-egui-linux-*.flatpak
+flatpak run net.flxzt.rnote_egui
+```
+
+---
+
+## 2. Windows (`x86_64` `.zip` & Inno Setup Installer)
+
+Because `rnote-egui` links zero GTK4/Adwaita/Cairo/Poppler runtime libraries, `target\release\rnote-egui.exe` is a **single standalone executable**.
+
+### Portable `.zip`
+
+```powershell
+cargo build --release -p desktop
+Compress-Archive -Path target\release\rnote-egui.exe, LICENSE, CREDITS.md -DestinationPath rnote-egui-win64.zip
+```
+
+### Inno Setup Installer (`.exe`)
+
+With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed:
+
+```powershell
+cargo build --release -p desktop
+iscc packaging\windows\rnote-egui.iss
+# Outputs: target\windows-installer\rnote-egui-0.1.0-win64-setup.exe
+```
+
+The installer uses `packaging/icons/rnote-egui.ico`, registers `.inkbook` and `.rnote` Explorer file associations, and bundles translations for English, Spanish, French, and German.
+
+---
+
+## 3. macOS (`.app` Bundle & `.dmg`)
+
+On macOS:
+
+```bash
+./packaging/macos/build-dmg.sh
+```
+
+This compiles `target/release/rnote-egui`, assembles `target/macos-bundle/Rnote (egui).app` with [`packaging/macos/Info.plist`](../packaging/macos/Info.plist), registers `.inkbook` / `.rnote` / `.pdf` document types, and compresses `target/rnote-egui-macos.dmg` via `hdiutil`.
+
+For notarized/signed distribution, sign the `.app` and `.dmg` with `codesign --deep --options runtime` and submit via `xcrun notarytool` using your Apple Developer certificate.
+
+---
+
+## 4. iPadOS & iOS (`apps/ios/xcode-host`)
+
+On macOS with Xcode 15+ and `xcodegen` installed:
+
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+./apps/ios/xcode-host/build-ios.sh iphoneos
+```
+
+- Uses [`apps/ios/xcode-host/project.yml`](../apps/ios/xcode-host/project.yml) + [`apps/ios/xcode-host/Info.plist`](../apps/ios/xcode-host/Info.plist) to generate `RnoteEgui.xcodeproj` linking `librnote_egui_ios.a` against `Metal`, `MetalKit`, `QuartzCore`, `PDFKit`, `PencilKit`, and `UniformTypeIdentifiers`.
+- Unsigned archives are produced cleanly at `target/RnoteEgui-iphoneos.xcarchive` for sideloading, TestFlight, or CI verification.
+- Pass `iphonesimulator` to build for Apple Silicon iPad Simulators.
+
+---
+
+## 5. Android Tablets (`apps/android/android-host`)
+
+With Android SDK (API 35), Android NDK, and `cargo-ndk`:
+
+```bash
+cargo install cargo-ndk
+rustup target add aarch64-linux-android
+./apps/android/android-host/build-android.sh debug   # or 'release'
+```
+
+This compiles `librnote_egui_android.so` (`arm64-v8a`) with `--no-default-features --features game-activity`, places it in `apps/android/android-host/src/main/jniLibs/arm64-v8a/`, and builds the APK via `GameActivity` + Vulkan `wgpu`.
+
+---
+
+## 6. Automated GitHub Release Pipeline
+
+Tagging a release (`git tag v0.1.0 && git push --tags`) or triggering **Actions → Release → Run workflow** builds distributable Linux (tarball + Flatpak/XDG bundle validation), Windows (`.zip` + Inno Setup `.exe`), macOS (`.dmg`), iPadOS (`.xcarchive` / staticlib), and Android (`arm64-v8a` JNI/APK) artifacts cleanly.

@@ -29,8 +29,8 @@ All screenshots below are **automatically rendered by the test suite** (`crates/
 
 ![Focus Mode Lined Canvas](screenshots/03_lined_zoomed_canvas.png)
 
-### 4. Collapsible Document Settings Sidebar, Filled Shapes, Typewriter & Isometric Grid (`document_settings`)
-*Left Document Settings sidebar (`Page Format`, `Pattern`, `Grid Spacing` slider, `Show Origin ×`, `Workspace & Input` toggles) alongside an isometric-grid A4 page featuring a filled translucent ellipse, Typewriter text note, and Textured brush stroke.*
+### 4. Collapsible Libadwaita Document Settings Sidebar, Filled Shapes, Typewriter & Isometric Grid (`document_settings`)
+*Left Libadwaita-styled Document Settings sidebar (`PreferencesGroup` cards + `ActionRow` controls for `General`, `Page Format` with Reset Format icon, `Document` with `Format Border Color` / `Background Color` / `Pattern Color` swatches and `Pattern Spacing` stepper) alongside an isometric-grid A4 page featuring a filled translucent ellipse, Typewriter text note, and Textured brush stroke.*
 
 ![Document Settings Sidebar](screenshots/04_isometric_a4_lasso_selection.png)
 
@@ -40,7 +40,7 @@ All screenshots below are **automatically rendered by the test suite** (`crates/
 ![PDF Study Mode](screenshots/05_pdf_study_mode.png)
 
 ### 6. Semi-Infinite A4 Layout & Settings Tab (`semi_infinite_a4`)
-*Left Sidebar open on the **Settings** tab (`Page Format` A4/A3/A5/A6/A2/US Letter/Legal/Custom + `Portrait`/`Landscape`, `Show Page Borders`, **Semi-Infinite** / `Continuous` / `Fixed Size` / `Infinite` layouts, `Pattern`, `Grid Spacing`, and `Workspace & Input`) with an endless Semi-Infinite A4 lined sheet showing tiled page borders anchored at `(0, 0)`.*
+*Left Sidebar open on the **Settings** tab (`General`, `Page Format` A4/A3/A5/A6/A2/US Letter/Legal/Custom + `Portrait`/`Landscape` + `Reset Format`, `Document` with **Semi-Infinite** / `Continuous` / `Fixed Size` / `Infinite` layouts, `Show Format Borders`, color swatches, `Pattern`, and `Pattern Spacing` stepper) with an endless Semi-Infinite A4 lined sheet showing tiled page borders anchored at `(0, 0)`.*
 
 ![Semi-Infinite A4 Settings Tab](screenshots/06_semi_infinite_a4_settings.png)
 
@@ -61,22 +61,31 @@ All screenshots below are **automatically rendered by the test suite** (`crates/
 | Milestone / Area | Implemented & Verified Behavior | Automated Test Coverage |
 | :--- | :--- | :--- |
 | **Pure-Rust Engine (`ink-core`)** | `Stroke` smoothing, `BrushPreset` (`FountainPen`, `Fineliner`, `Highlighter`, `Textured`), `ShapeKind` with optional `fill_color`, inline Typewriter `Stroke::new_text`, `DocumentLayout` (`SemiInfinite`, `ContinuousVerticalPages`, `FixedSize`, `Infinite`), `PageFormat` (`A4`, `A3`, `A5`, `A6`, `A2`, `US Letter`, `US Legal`, `Custom` + `Portrait`/`Landscape`), `Document::clear` & `insert_vertical_space`, `rstar` `SpatialIndex`, `Document` undo/redo, `.inkbook` save/load, `.rnote` v0.15 import | 22 pure-core tests + 2 `hayro-pdf` tests (unit + `proptest` + `tests/fixtures/v0-15-0-test.rnote` import) |
-| **Rnote-Style UI, i18n, Settings Tabs, Popovers & File I/O (`ink-ui`, `apps/desktop`)** | HeaderBar (`Save`, `CanvasMenu`, `MiscMenu` App Menu), closeable multi-tab strip, Focus Mode, Left Sidebar with **Workspace** & **Settings** tabs, tiled `Semi-Infinite` page borders, pure-Rust `.po` i18n runtime (36 Rnote language catalogs + auto locale detection + live `Language` switcher), `Invert Colors`, `Secondary Button` shortcut, Color Picker pill + `FillColor` + RGBA Color Wheel popover, PenOptions sidebar, 6-tool SVG PenPicker (40 Rnote SVG icons), desktop file/folder dialogs (`rfd` `xdg-portal`) | 20 `ink-ui` unit & `egui_kittest` tests (including `bundled_po_catalogs_translate_key_ui_terms`, `locale_resolution_handles_posix_variants`, `spanish_i18n_and_invert_colors_work_headlessly`, `sidebar_settings_and_workspace_tabs_control_semi_infinite_and_files`, `parity_controls_tabs_save_color_wheel_and_menus_work`, etc.) |
+| **Rnote-Style UI, i18n, Settings Tabs, Popovers & File I/O (`ink-ui`, `apps/desktop`)** | HeaderBar (`Save`, `CanvasMenu`, `MiscMenu` App Menu), closeable multi-tab strip, Focus Mode, `296px` Libadwaita-styled Left Sidebar (`PreferencesGroup` + `ActionRow` + sliding switches + swatch buttons + stepper + `Button Shortcuts` + **Workspace** & **Settings** icon tabs), tiled `Semi-Infinite` page borders, pure-Rust `.po` i18n runtime (36 Rnote language catalogs + auto locale detection + live `Language` switcher), `Invert Colors`, `Secondary Button` shortcut, Color Picker pill + `FillColor` + RGBA Color Wheel popover, PenOptions sidebar, 6-tool SVG PenPicker (49 Rnote SVG icons), desktop file/folder dialogs (`rfd` `xdg-portal`) | 20 `ink-ui` unit & `egui_kittest` tests (including `bundled_po_catalogs_translate_key_ui_terms`, `locale_resolution_handles_posix_variants`, `spanish_i18n_and_invert_colors_work_headlessly`, `sidebar_settings_and_workspace_tabs_control_semi_infinite_and_files`, `parity_controls_tabs_save_color_wheel_and_menus_work`, etc.) |
 | **GPU Mesh Tessellation & Caching** | Variable-width pressure-tapered fountain & textured pen ribbons + filled/stroked shapes via `lyon` + world-space `StrokeMeshCache` | `tessellated_mesh_has_valid_indices_and_finite_vertices`, `tessellated_single_point_dot_has_valid_mesh`, `tessellated_shapes_produce_valid_meshes`, `filled_shapes_and_textured_brush_produce_valid_meshes`, `empty_stroke_tessellates_to_empty_mesh`, `stroke_mesh_cache_reuses_and_transforms_vertices` |
 | **Input, Palm Rejection & Tablet Bridges** | Stylus vs. two-finger touch palm rejection, `touch_drawing` & `block_pinch_zoom` routing, 240Hz `StylusEventQueue`, iPadOS C-ABI + `PDFKit` (`apps/ios/xcode-host/`) & Android `GameActivity` S-Pen/USI + `hayro` (`apps/android/android-host/`) | `palm_touch_is_rejected_while_stylus_is_active`, `touch_drawing_and_pinch_block_flags_control_routing`, `stylus_queue_buffers_and_drains_in_order`, `ios_stylus_samples_commit_stroke_headlessly`, `ffi_stylus_push_is_queued_for_app`, `ios_pdf_provider_invokes_callback`, `ios_pdf_provider_reports_out_of_bounds_and_callback_failure`, `android_stylus_and_touch_events_queue_cleanly`, `android_app_rejects_invalid_pdf_gracefully` |
 | **PDF Study Mode (`hayro` + `PdfTextureCache`)** | Quantized zoom-bucket texture cache with distance/LRU eviction + pure-Rust `hayro` PDF rasterization (shared by Desktop & Android) | `zoom_buckets_quantize_smoothly`, `cache_evicts_distant_pages_and_respects_budget`, `hayro_renders_minimal_pdf_page_to_rgba`, `hayro_reports_out_of_bounds_and_zero_dimensions` |
+| **Packaging & Release Automation** | XDG `.desktop` + `metainfo.xml` + `.mime.xml` (`net.flxzt.rnote_egui`), Flatpak builder + YAML manifest, Windows Inno Setup (`rnote-egui.iss`), macOS `.app`/`.dmg` builder, iPadOS `XcodeGen` (`project.yml` + `Info.plist`), Android `GameActivity` Gradle/Kotlin (`build-android.sh`), GitHub Actions CI + Release workflow | `just check-packaging` (`desktop-file-validate`, `appstreamcli validate --no-net`, XML/plist/Android schema check, `yamllint`) |
 | **Visual Regression Suite** | 8 full-window `wgpu` screenshots generated and pixel-verified headlessly (including **Settings**, **Workspace**, **Semi-Infinite A4**, and **Spanish i18n**) | `crates/ink-ui/tests/screenshots.rs` (8 tests) |
 
 ---
 
+## Documentation Guides
+
+- [**Building & Running Guide**](building-and-running.md)
+- [**Multi-Platform Packaging & Deployment Guide**](packaging-and-deployment.md)
+- [**Architecture & `.rnote` Interoperability**](architecture-and-interop.md)
+- [**User Guide & Shortcuts**](user-guide.md)
+
 ## Reproduce Locally
 
 ```bash
-just fmt-check     # Check formatting
-just lint          # Clippy (-D warnings), typos, yamllint
-just test          # Run all unit, property, headless UI, PDF, FFI, and screenshot tests
-just deny          # Verify licenses, advisories, and banned crates
-just build         # Build desktop binary (supports .inkbook, .rnote, and .pdf CLI args)
-just check-ios     # Verify aarch64-apple-ios compilation
-just check-android # Verify aarch64-linux-android compilation
+just fmt-check         # Check formatting
+just lint              # Clippy (-D warnings), typos, yamllint
+just test              # Run all unit, property, headless UI, PDF, FFI, and screenshot tests
+just deny              # Verify licenses, advisories, and banned crates
+just check-packaging   # Validate Desktop, AppStream, Flatpak, Apple, and Android metadata
+just build             # Build desktop binary (supports .inkbook, .rnote, and .pdf CLI args)
+just check-ios         # Verify aarch64-apple-ios compilation
+just check-android     # Verify aarch64-linux-android compilation
 ```

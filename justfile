@@ -50,6 +50,25 @@ test-coverage:
 build:
     cargo build -p desktop
 
+# Validate desktop, AppStream, Flatpak, Apple, and Android packaging metadata
+check-packaging:
+    desktop-file-validate packaging/linux/net.flxzt.rnote_egui.desktop
+    appstreamcli validate --no-net packaging/linux/net.flxzt.rnote_egui.metainfo.xml
+    python3 -c "import xml.etree.ElementTree as ET, pathlib; [ET.fromstring(p.read_text()) for p in [pathlib.Path('packaging/linux/net.flxzt.rnote_egui.metainfo.xml'), pathlib.Path('packaging/linux/net.flxzt.rnote_egui.mime.xml'), pathlib.Path('packaging/macos/Info.plist'), pathlib.Path('apps/ios/xcode-host/Info.plist'), pathlib.Path('apps/android/android-host/AndroidManifest.xml'), pathlib.Path('apps/android/android-host/res/values/strings.xml')]]"
+    @if command -v yamllint >/dev/null 2>&1; then yamllint packaging/flatpak/net.flxzt.rnote_egui.yml apps/ios/xcode-host/project.yml .github/workflows/*.yml; fi
+
+# Package release Linux binary + XDG desktop/metainfo/mime/icon tarball
+package-linux: check-packaging
+    cargo build --release -p desktop
+    rm -rf target/rnote-egui-linux && mkdir -p target/rnote-egui-linux/bin target/rnote-egui-linux/share/applications target/rnote-egui-linux/share/metainfo target/rnote-egui-linux/share/mime/packages target/rnote-egui-linux/share/icons/hicolor/scalable/apps
+    cp target/release/rnote-egui target/rnote-egui-linux/bin/
+    cp packaging/linux/net.flxzt.rnote_egui.desktop target/rnote-egui-linux/share/applications/
+    cp packaging/linux/net.flxzt.rnote_egui.metainfo.xml target/rnote-egui-linux/share/metainfo/
+    cp packaging/linux/net.flxzt.rnote_egui.mime.xml target/rnote-egui-linux/share/mime/packages/
+    cp packaging/icons/net.flxzt.rnote_egui.svg target/rnote-egui-linux/share/icons/hicolor/scalable/apps/
+    cp LICENSE CREDITS.md target/rnote-egui-linux/
+    tar -C target -czf target/rnote-egui-linux-x86_64.tar.gz rnote-egui-linux
+
 # Cross-check iPadOS staticlib compilation
 check-ios:
     cargo check -p rnote-egui-ios --target aarch64-apple-ios

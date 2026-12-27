@@ -58,8 +58,10 @@ Run these before committing or opening a PR:
 | Fast core unit/property tests | `just test-core` |
 | Dependency & license audit | `just deny` |
 | Build desktop binary | `just build` |
-| iOS cross-compile check | `just check-ios` |
-| Android cross-compile check | `just check-android` |
+| Cross-check iOS (`aarch64-apple-ios`) | `just check-ios` |
+| Cross-check Android (`aarch64-linux-android`) | `just check-android` |
+| Validate Desktop/Flatpak/Apple/Android metadata | `just check-packaging` |
+| Package Linux tarball | `just package-linux` |
 | Launch desktop app | `just run` |
 
 ## 5. Mandatory Subagent Orchestration, Feedback & Auto-Fix Loop
@@ -75,7 +77,7 @@ Because changes in this repository are AI-driven and validated from an end-user 
 1. **`ink-core` changes** must include unit tests (`#[cfg(test)]`) and/or `proptest` invariants covering transforms, `rstar` spatial queries, undo/redo equivalence, or storage round-trips.
 2. **`ink-ui` changes** must include tessellation/input unit tests, `egui_kittest` interaction tests, and visual snapshot tests in `crates/ink-ui/tests/screenshots.rs`.
 3. **Spawn `qa-reviewer` to independently audit everything:**
-   - Run `just fmt-check`, `just lint`, `just test`, `just deny`, `just build`, `just check-ios`, and `just check-android`.
+   - Run `just fmt-check`, `just lint`, `just test`, `just deny`, `just check-packaging`, `just build`, `just check-ios`, and `just check-android`.
    - Audit for zero `.unwrap()` / `.expect()` / `panic!()` in non-test production code and zero banned/UI dependencies in `crates/ink-core`.
    - Visually inspect every generated PNG in `docs/screenshots/` — **including dedicated screenshots of both the `Settings` tab and the `Workspace` tab** — and verify every advertised setting, layout (`Semi-Infinite`, `Continuous`, `Fixed Size`, `Infinite`), page format (`A4`, `A3`, `A5`, `A6`, `US Letter`, `US Legal`, `Custom`), and tool control is present, wired, and unclipped; verify `CHANGELOG.md`, `docs/showcase.md`, `LICENSE`, and `CREDITS.md` match the verified state.
 4. **Feedback & Auto-Fix Exchange:**
