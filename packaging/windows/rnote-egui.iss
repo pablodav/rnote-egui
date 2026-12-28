@@ -2,7 +2,7 @@
 ; Pure Rust eframe/wgpu/hayro binary — zero GTK4/Adwaita/Poppler DLLs needed.
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.0"
+  #define MyAppVersion "0.2.1"
 #endif
 
 #define MyAppName "Rnote (egui)"

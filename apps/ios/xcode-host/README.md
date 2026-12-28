@@ -1,6 +1,6 @@
 # iPadOS & iOS Xcode Host (`apps/ios/xcode-host`)
 
-Minimal Swift/UIKit wrapper hosting `librnote_egui_ios.a` on a `CAMetalLayer`, routing 240 Hz coalesced Apple Pencil `UITouch` events and `PDFKit` page rasterization into `rnote-egui`.
+Minimal Swift/UIKit wrapper hosting `librnote_egui_ios.a` on a `CAMetalLayer` via `wgpu` + `egui-wgpu` (`4x` MSAA, `CADisplayLink` ProMotion frame loop), routing 240 Hz coalesced Apple Pencil `UITouch` events, multi-touch UI/canvas gestures, iPadOS **Files** (`UIDocumentPickerViewController` + `hayro` PDF), and `PDFKit` into `rnote-egui`.
 
 ## Prerequisites (macOS)
 

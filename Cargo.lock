@@ -853,7 +853,7 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 
 [[package]]
 name = "desktop"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "eframe",
@@ -1823,7 +1823,7 @@ dependencies = [
 
 [[package]]
 name = "ink-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "approx",
  "base64",
@@ -1843,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "ink-ui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "eframe",
  "egui",
@@ -3338,7 +3338,7 @@ dependencies = [
 
 [[package]]
 name = "rnote-egui-android"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "android-activity",
  "eframe",
@@ -3349,12 +3349,18 @@ dependencies = [
 
 [[package]]
 name = "rnote-egui-ios"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "eframe",
+ "egui",
+ "egui-wgpu",
  "ink-core",
  "ink-ui",
  "kurbo",
+ "pollster",
+ "serde_json",
+ "tracing",
+ "wgpu",
 ]
 
 [[package]]

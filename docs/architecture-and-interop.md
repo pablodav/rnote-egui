@@ -4,9 +4,9 @@
 
 ```text
 +-----------------------+    +----------------------+    +------------------------------+
-| apps/desktop          |    | apps/ios             |    | apps/android                 |
-| eframe + wgpu + hayro |    | Metal + PDFKit C FFI |    | GameActivity + wgpu + hayro  |
-+-----------+-----------+    +-----------+----------+    +--------------+---------------+
+| apps/desktop          |    | apps/ios                   |    | apps/android                 |
+| eframe + wgpu + hayro |    | Metal CAMetalLayer + wgpu  |    | GameActivity + wgpu + hayro  |
++-----------+-----------+    +-------------+------------+    +--------------+---------------+
             |                            |                              |
             +----------------------------+------------------------------+
                                          |

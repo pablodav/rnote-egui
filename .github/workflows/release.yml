@@ -134,6 +134,10 @@ jobs:
           ./apps/ios/xcode-host/build-ios.sh iphoneos
           rm -rf dist-ipa && mkdir -p dist-ipa/Payload
           cp -R target/RnoteEgui-iphoneos.xcarchive/Products/Applications/*.app dist-ipa/Payload/
+          IPA_BIN=$(find dist-ipa/Payload -maxdepth 2 -type f -perm -111 | head -n1)
+          BIN_BYTES=$(wc -c < "$IPA_BIN" | tr -d '[:space:]')
+          echo "iPadOS executable size: $BIN_BYTES bytes"
+          test "$BIN_BYTES" -ge 5000000
           (cd dist-ipa && zip -r ../target/rnote-egui-ipados-unsigned.ipa Payload)
 
       - uses: actions/upload-artifact@v7

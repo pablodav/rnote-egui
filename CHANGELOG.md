@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-28
+
+### Fixed
+- **Full iPadOS Metal Renderer & App Bundle (`apps/ios`, `apps/ios/xcode-host`, `.github/workflows/release.yml`):**
+  - Replaced the unlinked in-memory stub in `apps/ios/src/lib.rs` with a complete `wgpu` Metal `CAMetalLayer` (`CoreAnimationLayer`) + `egui-wgpu` (`4x` MSAA) renderer, `AppPreferences` JSON persistence, and full C-ABI frame, resize, touch, pointer, keyboard, and Files.app byte I/O (`hayro` PDF + `.rnote`/`.inkbook` open/export) entrypoints so Xcode release linking retains the entire Rust UI engine instead of dead-stripping it down to a 154 KB stub.
+  - Updated `RnoteMetalViewController.swift` and `RnoteBridge.h` to drive a ProMotion `CADisplayLink` frame loop (`120 Hz`), forward both single/multi-finger `UITouch` events and 240 Hz coalesced Apple Pencil samples (including Pencil taps on sidebars/toolbars), and wire `UIDocumentPickerViewController` + Open-in-Place URLs for iPadOS **Files**.
+  - Added `UILaunchScreen` (native full-screen iPad layout without launch warnings) and `UIApplicationSupportsIndirectInputEvents` to `apps/ios/xcode-host/Info.plist`, plus a `>= 5 MiB` executable size assertion in `build-ios.sh` and `release.yml`.
+
 ## [0.2.0] - 2026-12-28
 
 ### Changed

@@ -32,6 +32,16 @@ if command -v xcodebuild >/dev/null 2>&1 && [ -d "RnoteEgui.xcodeproj" ]; then
     CODE_SIGNING_ALLOWED=NO \
     CODE_SIGNING_REQUIRED=NO \
     archive
+
+  APP_EXEC=$(find "${ROOT_DIR}/target/RnoteEgui-${SDK}.xcarchive/Products/Applications" -maxdepth 2 -type f -perm -111 | head -n1 || true)
+  if [ -n "${APP_EXEC}" ]; then
+    BIN_SIZE=$(wc -c < "${APP_EXEC}" | tr -d '[:space:]')
+    echo "==> Archived executable: ${APP_EXEC} (${BIN_SIZE} bytes)"
+    if [ "${BIN_SIZE}" -lt 5000000 ]; then
+      echo "ERROR: Archived iOS executable is unexpectedly small (${BIN_SIZE} bytes < 5 MB); dead-code stripping likely removed Rust UI symbols." >&2
+      exit 1
+    fi
+  fi
   echo "Archived successfully at ${ROOT_DIR}/target/RnoteEgui-${SDK}.xcarchive"
 else
   echo "Note: Run on macOS with Xcode & xcodegen installed to generate and archive RnoteEgui.xcodeproj."
