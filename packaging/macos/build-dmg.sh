@@ -10,7 +10,20 @@ APP_DIR="${STAGE_DIR}/${APP_NAME}"
 DMG_PATH="${ROOT_DIR}/target/rnote-egui-macos.dmg"
 
 echo "==> Building release binary for macOS..."
-cargo build --release -p desktop
+if command -v lipo >/dev/null 2>&1 && command -v rustup >/dev/null 2>&1 \
+  && rustup target list --installed | grep -q '^aarch64-apple-darwin$' \
+  && rustup target list --installed | grep -q '^x86_64-apple-darwin$'; then
+  echo "==> Building universal (arm64 + x86_64) macOS binary..."
+  cargo build --release -p desktop --target aarch64-apple-darwin
+  cargo build --release -p desktop --target x86_64-apple-darwin
+  mkdir -p target/release
+  lipo -create \
+    target/aarch64-apple-darwin/release/rnote-egui \
+    target/x86_64-apple-darwin/release/rnote-egui \
+    -output target/release/rnote-egui
+else
+  cargo build --release -p desktop
+fi
 
 rm -rf "${APP_DIR}"
 mkdir -p "${APP_DIR}/Contents/MacOS" "${APP_DIR}/Contents/Resources"

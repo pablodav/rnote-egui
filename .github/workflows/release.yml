@@ -115,13 +115,13 @@ jobs:
             target/windows-installer/*.exe
 
   macos-and-ipados:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios
+          targets: aarch64-apple-darwin,x86_64-apple-darwin,aarch64-apple-ios
 
       - uses: Swatinem/rust-cache@v2
 
@@ -180,8 +180,9 @@ jobs:
           cargo ndk -t arm64-v8a -o apps/android/android-host/src/main/jniLibs build \
             -p rnote-egui-android --no-default-features --features game-activity --release
           (cd apps/android/android-host && gradle assembleDebug)
-          cp apps/android/android-host/build/outputs/apk/debug/android-host-debug.apk \
-            rnote-egui-android-arm64.apk
+          APK_PATH=$(find apps/android/android-host/build/outputs/apk/debug -name "*.apk" -print -quit)
+          test -n "${APK_PATH}"
+          cp "${APK_PATH}" rnote-egui-android-arm64.apk
 
       - uses: actions/upload-artifact@v4
         with:
