@@ -194,6 +194,16 @@ fn supplementary_tr(locale: &str, msgid: &str) -> Option<&'static str> {
             "1st Quadrant Coordinate System" => Some("Sistema de coordenadas (1.er cuadrante)"),
             "3D Coordinate System" => Some("Sistema de coordenadas 3D"),
             "Shape Grid" => Some("Cuadrícula de tabla"),
+            "Select With a Polygon" => Some("Seleccionar con un polígono"),
+            "Select With a Rectangle" => Some("Seleccionar con un rectángulo"),
+            "Select One by One" => Some("Seleccionar uno por uno"),
+            "Select Intersecting Path" => Some("Seleccionar trazo secante"),
+            "Lock Aspect Ratio" => Some("Bloquear relación de aspecto"),
+            "Select All" => Some("Seleccionar todo"),
+            "Deselect All" => Some("Deseleccionar todo"),
+            "Invert Selection Colors" => Some("Invertir colores de selección"),
+            "Duplicate Selection" => Some("Duplicar selección"),
+            "Delete Selection" => Some("Eliminar selección"),
             "No folder selected" => Some("Ninguna carpeta seleccionada"),
             "No .inkbook, .rnote, or .pdf files found in this folder." => {
                 Some("No se encontraron archivos .inkbook, .rnote o .pdf en esta carpeta.")

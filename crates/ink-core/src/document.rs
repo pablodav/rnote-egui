@@ -315,6 +315,11 @@ pub enum UndoCommand {
         /// Color transitions per stroke.
         changes: Vec<(StrokeKey, Color, Color)>,
     },
+    /// Replaces full stroke geometry in-place while preserving [`StrokeKey`] identity.
+    ReplaceStrokesData {
+        /// Pairs of `(key, old_stroke, new_stroke)`.
+        changes: Vec<(StrokeKey, Stroke, Stroke)>,
+    },
     /// Atomic batch of commands undone/redone together.
     Batch(Vec<UndoCommand>),
 }
@@ -476,6 +481,68 @@ impl Document {
             .collect()
     }
 
+    /// Returns all stroke keys enclosed inside axis-aligned rectangle `rect`.
+    #[must_use]
+    pub fn select_in_rect(&self, rect: Rect) -> Vec<StrokeKey> {
+        let polygon = [
+            Point::new(rect.x0, rect.y0),
+            Point::new(rect.x1, rect.y0),
+            Point::new(rect.x1, rect.y1),
+            Point::new(rect.x0, rect.y1),
+        ];
+        self.select_in_lasso(&polygon)
+    }
+
+    /// Returns the top-most stroke/shape/text/image matching a click at `world`.
+    #[must_use]
+    pub fn select_at_point(&self, world: Point, tolerance: f64) -> Option<StrokeKey> {
+        let query = Rect::from_center_size(world, (tolerance * 2.0 + 4.0, tolerance * 2.0 + 4.0));
+        let mut hits: Vec<StrokeKey> = self
+            .spatial
+            .query_intersecting(query)
+            .into_iter()
+            .filter(|&k| {
+                self.strokes
+                    .get(k)
+                    .is_some_and(|s| s.hit_test_point(world, tolerance))
+            })
+            .collect();
+        hits.sort_by_key(|k| {
+            let layer = self.strokes.get(*k).map(|s| s.layer);
+            let rank = self.draw_rank.get(*k).copied().unwrap_or(0);
+            (layer, rank)
+        });
+        hits.pop()
+    }
+
+    /// Returns all stroke keys whose geometry or bounds intersect `path`.
+    #[must_use]
+    pub fn select_intersecting_path(&self, path: &[Point], tolerance: f64) -> Vec<StrokeKey> {
+        let Some(first) = path.first() else {
+            return Vec::new();
+        };
+        let mut bbox = Rect::from_points(*first, *first);
+        for &pt in path.iter().skip(1) {
+            bbox = bbox.union_pt(pt);
+        }
+        bbox = bbox.inflate(tolerance + 4.0, tolerance + 4.0);
+        self.spatial
+            .query_intersecting(bbox)
+            .into_iter()
+            .filter(|&k| {
+                self.strokes
+                    .get(k)
+                    .is_some_and(|s| s.intersects_polyline(path, tolerance))
+            })
+            .collect()
+    }
+
+    /// Returns all stroke keys currently in draw order.
+    #[must_use]
+    pub fn all_stroke_keys(&self) -> Vec<StrokeKey> {
+        self.draw_order.clone()
+    }
+
     /// Translates `keys` by `(dx, dy)` and records an undoable command if `record_undo` is true.
     pub fn translate_strokes(&mut self, keys: &[StrokeKey], dx: f64, dy: f64, record_undo: bool) {
         if keys.is_empty() || (dx.abs() <= f64::EPSILON && dy.abs() <= f64::EPSILON) {
@@ -521,6 +588,120 @@ impl Document {
         if !keys.is_empty() && (dx.abs() > f64::EPSILON || dy.abs() > f64::EPSILON) {
             self.undo_stack
                 .push(UndoCommand::TranslateStrokes { keys, dx, dy });
+            self.redo_stack.clear();
+        }
+    }
+
+    /// Scales `keys` live relative to `origin` by `(sx, sy)` without pushing an undo entry yet.
+    pub fn scale_strokes_live(&mut self, keys: &[StrokeKey], origin: Point, sx: f64, sy: f64) {
+        for &key in keys {
+            if let Some(stroke) = self.strokes.get_mut(key) {
+                stroke.scale_from(origin, sx, sy);
+                self.spatial.update(key, stroke.bounds());
+            }
+        }
+    }
+
+    /// Rotates `keys` live around `center` by `angle_rad` without pushing an undo entry yet.
+    pub fn rotate_strokes_live(&mut self, keys: &[StrokeKey], center: Point, angle_rad: f64) {
+        for &key in keys {
+            if let Some(stroke) = self.strokes.get_mut(key) {
+                stroke.rotate_around(center, angle_rad);
+                self.spatial.update(key, stroke.bounds());
+            }
+        }
+    }
+
+    /// Restores a snapshot slice of strokes in-place (used while interactively previewing resize/rotate).
+    pub fn restore_strokes_snapshot(&mut self, snapshot: &[(StrokeKey, Stroke)]) {
+        for (key, orig) in snapshot {
+            if let Some(slot) = self.strokes.get_mut(*key) {
+                *slot = orig.clone();
+                self.spatial.update(*key, slot.bounds());
+            }
+        }
+    }
+
+    /// Records a single undoable transform entry from `before_snapshot` to the current stroke state.
+    pub fn record_stroke_transforms(&mut self, before_snapshot: Vec<(StrokeKey, Stroke)>) {
+        let mut changes = Vec::with_capacity(before_snapshot.len());
+        for (key, old_stroke) in before_snapshot {
+            if let Some(new_stroke) = self.strokes.get(key)
+                && *new_stroke != old_stroke
+            {
+                changes.push((key, old_stroke, new_stroke.clone()));
+            }
+        }
+        if !changes.is_empty() {
+            self.undo_stack
+                .push(UndoCommand::ReplaceStrokesData { changes });
+            self.redo_stack.clear();
+        }
+    }
+
+    /// Removes `keys` in a single atomic undoable batch, returning count removed.
+    pub fn remove_strokes_batch(&mut self, keys: &[StrokeKey]) -> usize {
+        let mut cmds = Vec::new();
+        for &key in keys {
+            if let Some(removed) = self.remove_stroke_raw(key) {
+                cmds.push(UndoCommand::RemoveStroke {
+                    key,
+                    stroke: removed,
+                });
+            }
+        }
+        let count = cmds.len();
+        if count > 0 {
+            self.undo_stack.push(UndoCommand::Batch(cmds));
+            self.redo_stack.clear();
+        }
+        count
+    }
+
+    /// Duplicates `keys` offset by `(dx, dy)` in a single undoable batch, returning new keys.
+    pub fn duplicate_strokes(&mut self, keys: &[StrokeKey], dx: f64, dy: f64) -> Vec<StrokeKey> {
+        let clones: Vec<Stroke> = keys
+            .iter()
+            .filter_map(|&k| self.strokes.get(k).cloned())
+            .map(|mut s| {
+                s.translate(dx, dy);
+                s
+            })
+            .collect();
+        if clones.is_empty() {
+            return Vec::new();
+        }
+        let mut new_keys = Vec::with_capacity(clones.len());
+        let mut cmds = Vec::with_capacity(clones.len());
+        for stroke in clones {
+            let key = self.insert_stroke_raw(stroke.clone());
+            new_keys.push(key);
+            cmds.push(UndoCommand::AddStroke { key, stroke });
+        }
+        self.undo_stack.push(UndoCommand::Batch(cmds));
+        self.redo_stack.clear();
+        new_keys
+    }
+
+    /// Inverts RGB brightness (`1.0 - channel`) of `keys` in a single undoable command.
+    pub fn invert_selection_brightness(&mut self, keys: &[StrokeKey]) {
+        let mut changes = Vec::new();
+        for &key in keys {
+            if let Some(stroke) = self.strokes.get_mut(key) {
+                let old_color = stroke.color;
+                let new_color = Color::new(
+                    (1.0 - old_color.r).clamp(0.0, 1.0),
+                    (1.0 - old_color.g).clamp(0.0, 1.0),
+                    (1.0 - old_color.b).clamp(0.0, 1.0),
+                    old_color.a,
+                );
+                stroke.color = new_color;
+                changes.push((key, old_color, new_color));
+            }
+        }
+        if !changes.is_empty() {
+            self.undo_stack
+                .push(UndoCommand::RecolorStrokes { changes });
             self.redo_stack.clear();
         }
     }
@@ -621,6 +802,15 @@ impl Document {
                 }
                 UndoCommand::RecolorStrokes { changes }
             }
+            UndoCommand::ReplaceStrokesData { changes } => {
+                for (k, old_s, _) in &changes {
+                    if let Some(s) = self.strokes.get_mut(*k) {
+                        *s = old_s.clone();
+                        self.spatial.update(*k, s.bounds());
+                    }
+                }
+                UndoCommand::ReplaceStrokesData { changes }
+            }
             UndoCommand::Batch(mut cmds) => {
                 let mut redo_cmds = Vec::with_capacity(cmds.len());
                 while let Some(c) = cmds.pop() {
@@ -678,6 +868,15 @@ impl Document {
                     }
                 }
                 UndoCommand::RecolorStrokes { changes }
+            }
+            UndoCommand::ReplaceStrokesData { changes } => {
+                for (k, _, new_s) in &changes {
+                    if let Some(s) = self.strokes.get_mut(*k) {
+                        *s = new_s.clone();
+                        self.spatial.update(*k, s.bounds());
+                    }
+                }
+                UndoCommand::ReplaceStrokesData { changes }
             }
             UndoCommand::Batch(mut cmds) => {
                 let mut undo_cmds = Vec::with_capacity(cmds.len());
@@ -802,6 +1001,13 @@ fn remap_key_in_cmd(cmd: &mut UndoCommand, old_key: StrokeKey, new_key: StrokeKe
             }
         }
         UndoCommand::RecolorStrokes { changes } => {
+            for (k, _, _) in changes {
+                if *k == old_key {
+                    *k = new_key;
+                }
+            }
+        }
+        UndoCommand::ReplaceStrokesData { changes } => {
             for (k, _, _) in changes {
                 if *k == old_key {
                     *k = new_key;
@@ -1085,5 +1291,67 @@ mod tests {
             paper.layout,
             DocumentLayout::ContinuousVerticalPages { .. }
         ));
+    }
+
+    #[test]
+    fn selector_queries_batch_actions_and_transform_undo_work() {
+        let mut doc = Document::new();
+        let k1 = doc.add_stroke(Stroke::new(
+            vec![
+                StrokePoint::new(20.0, 20.0, 0.6, 0.0),
+                StrokePoint::new(80.0, 20.0, 0.6, 0.01),
+            ],
+            Color::new(0.1, 0.2, 0.3, 1.0),
+            3.0,
+            BrushPreset::Fineliner,
+        ));
+        let k2 = doc.add_stroke(Stroke::new(
+            vec![
+                StrokePoint::new(200.0, 200.0, 0.6, 0.0),
+                StrokePoint::new(260.0, 260.0, 0.6, 0.01),
+            ],
+            Color::BLUE,
+            3.0,
+            BrushPreset::Fineliner,
+        ));
+
+        assert_eq!(doc.all_stroke_keys().len(), 2);
+        assert_eq!(
+            doc.select_in_rect(Rect::new(0.0, 0.0, 100.0, 40.0)),
+            vec![k1]
+        );
+        assert_eq!(doc.select_at_point(Point::new(50.0, 21.0), 6.0), Some(k1));
+        assert_eq!(
+            doc.select_intersecting_path(&[Point::new(50.0, 0.0), Point::new(50.0, 40.0)], 2.0),
+            vec![k1]
+        );
+
+        // Brightness inversion + undo
+        doc.invert_selection_brightness(&[k1]);
+        let inv = doc.get_stroke(k1).expect("k1").color;
+        assert!((inv.r - 0.9).abs() < 1e-5);
+        assert!(doc.undo());
+        assert!((doc.get_stroke(k1).expect("k1").color.r - 0.1).abs() < 1e-5);
+
+        // Resize transform snapshot + single-step undo/redo preserving keys
+        let snap = vec![(k1, doc.get_stroke(k1).expect("k1").clone())];
+        doc.scale_strokes_live(&[k1], Point::new(20.0, 20.0), 2.0, 2.0);
+        doc.record_stroke_transforms(snap);
+        assert!((doc.get_stroke(k1).expect("k1").points[1].pos.x - 140.0).abs() < 1e-6);
+        assert!(doc.undo());
+        assert!((doc.get_stroke(k1).expect("k1").points[1].pos.x - 80.0).abs() < 1e-6);
+        assert!(doc.redo());
+        assert!((doc.get_stroke(k1).expect("k1").points[1].pos.x - 140.0).abs() < 1e-6);
+
+        // Duplicate & Remove batch in single undo steps
+        let dup = doc.duplicate_strokes(&[k1, k2], 12.0, 12.0);
+        assert_eq!(dup.len(), 2);
+        assert_eq!(doc.stroke_count(), 4);
+        assert!(doc.undo());
+        assert_eq!(doc.stroke_count(), 2);
+        assert_eq!(doc.remove_strokes_batch(&[k1, k2]), 2);
+        assert_eq!(doc.stroke_count(), 0);
+        assert!(doc.undo());
+        assert_eq!(doc.stroke_count(), 2);
     }
 }

@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Upstream-Faithful Selector Tool Parity (`ink-core`, `ink-ui`):**
+  - Replaced freehand-only `ActiveTool::Lasso` with `ActiveTool::Selector(SelectorMode)` supporting all 4 upstream Rnote selector modes: **Rectangle / Square** (`SelectorMode::Rectangle`, default), **Freehand Lasso Polygon** (`SelectorMode::Polygon`), **Click / Tap One by One** (`SelectorMode::Single`, plus click-to-select fallback in all modes), and **Intersecting Path** (`SelectorMode::IntersectingPath`).
+  - Added 7 normalized white upstream Rnote SVG icons (`pen-selector-rectangle-symbolic`, `pen-selector-single-symbolic`, `pen-selector-intersectingpath-symbolic`, `selection-resize-lock-aspectratio-symbolic`, `selection-select-all-symbolic`, `selection-deselect-all-symbolic`, `selection-invert-color-symbolic` — normalized all selector/selection icons to `#ffffff` for crisp light/dark tinting) and Spanish translations.
+  - Wired **Lock Aspect Ratio**, **Select All**, **Deselect All**, **Invert Selection Colors**, atomic batch **Duplicate** / **Delete**, and interactive canvas **corner Resize & right-edge Rotate handles** backed by `UndoCommand::ReplaceStrokesData` single-step undo/redo.
 - **Full `.rnote` Image, Text & Export Interoperability (`ink-core`, `ink-ui`):**
   - Added `BitmapImageData`, `VectorImageData`, and `StrokeLayer::Image` in `ink-core`, plus base64 RGBA/BGRA decoding (`base64`) and 6-/9-element affine transform parsing so upstream Rnote `v0.14+` / `v0.15+` `.rnote` files (including `tests/Documento nuevo.rnote` and `tests/fixtures/v0-15-0-test.rnote`) import and render embedded bitmap images, vector SVG images, `textstroke` blocks, `pattern_color`, `border_color`, and chronological draw ordering/layers cleanly.
   - Added `RnoteApp::image_cache` (`egui::TextureHandle` caching for `Color32::from_rgba_premultiplied` bitmaps and `egui_extras::image::load_svg_bytes` SVGs).

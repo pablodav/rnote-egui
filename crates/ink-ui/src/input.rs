@@ -23,6 +23,20 @@ pub enum ShapeToolMode {
     Grid,
 }
 
+/// Selection style for the Selector tool (matching upstream Rnote `SelectorStyle`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SelectorMode {
+    /// Drag a rectangular/square selection marquee box.
+    #[default]
+    Rectangle,
+    /// Draw a freehand closed lasso polygon.
+    Polygon,
+    /// Click/tap individual objects one by one to add/select them.
+    Single,
+    /// Draw a freehand path and select every stroke/object it crosses.
+    IntersectingPath,
+}
+
 /// Utility mode for Rnote's Tools pen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolMode {
@@ -46,8 +60,8 @@ pub enum ActiveTool {
     Typewriter,
     /// Stroke eraser.
     Eraser,
-    /// Lasso selection.
-    Lasso,
+    /// Selection tool (`Rectangle`, `Polygon`, `Single`, or `IntersectingPath`).
+    Selector(SelectorMode),
     /// Canvas utilities (vertical space, zoom box, laser pointer).
     Tools(ToolMode),
 }

@@ -226,6 +226,48 @@ impl ShapeKind {
         }
     }
 
+    /// Scales the shape relative to `origin` by `(sx, sy)`.
+    pub fn scale_from(&mut self, origin: Point, sx: f64, sy: f64) {
+        match self {
+            Self::Line { start, end } | Self::Arrow { start, end } => {
+                *start = scale_point(*start, origin, sx, sy);
+                *end = scale_point(*end, origin, sx, sy);
+            }
+            Self::Rectangle { p0, p1 }
+            | Self::Ellipse { p0, p1 }
+            | Self::CoordSystem2D { p0, p1 }
+            | Self::QuadrantCoordSystem2D { p0, p1 }
+            | Self::CoordSystem3D { p0, p1 }
+            | Self::Grid { p0, p1 } => {
+                *p0 = scale_point(*p0, origin, sx, sy);
+                *p1 = scale_point(*p1, origin, sx, sy);
+            }
+        }
+    }
+
+    /// Rotates the shape by `angle_rad` radians around `center`.
+    pub fn rotate_around(&mut self, center: Point, angle_rad: f64) {
+        match self {
+            Self::Line { start, end } | Self::Arrow { start, end } => {
+                *start = rotate_point(*start, center, angle_rad);
+                *end = rotate_point(*end, center, angle_rad);
+            }
+            Self::Rectangle { p0, p1 }
+            | Self::Ellipse { p0, p1 }
+            | Self::CoordSystem2D { p0, p1 }
+            | Self::QuadrantCoordSystem2D { p0, p1 }
+            | Self::CoordSystem3D { p0, p1 }
+            | Self::Grid { p0, p1 } => {
+                let rect = Rect::from_points(*p0, *p1);
+                let old_center = rect.center();
+                let new_center = rotate_point(old_center, center, angle_rad);
+                let delta = new_center - old_center;
+                *p0 += delta;
+                *p1 += delta;
+            }
+        }
+    }
+
     /// Samples the shape into disjoint polylines in world coordinates for rendering and hit-testing.
     #[must_use]
     pub fn to_polylines(&self) -> Vec<Vec<Point>> {
@@ -577,6 +619,91 @@ impl Stroke {
         self.bounds = self.bounds + Vec2::new(dx, dy);
     }
 
+    /// Scales the stroke relative to `origin` by `(sx, sy)`.
+    pub fn scale_from(&mut self, origin: Point, sx: f64, sy: f64) {
+        let avg_scale = ((sx.abs() + sy.abs()) * 0.5).clamp(0.1, 10.0);
+        if self.text.is_some() {
+            if let Some(pt) = self.points.first_mut() {
+                pt.pos = scale_point(pt.pos, origin, sx, sy);
+            }
+            self.base_width = (self.base_width * avg_scale as f32).clamp(8.0, 144.0);
+            self.recompute_bounds();
+            return;
+        }
+        for pt in &mut self.points {
+            pt.pos = scale_point(pt.pos, origin, sx, sy);
+        }
+        if let Some(shape) = &mut self.shape {
+            shape.scale_from(origin, sx, sy);
+        }
+        if let Some(img) = &mut self.bitmap_image {
+            let p0 = scale_point(Point::new(img.rect.x0, img.rect.y0), origin, sx, sy);
+            let p1 = scale_point(Point::new(img.rect.x1, img.rect.y1), origin, sx, sy);
+            img.rect = Rect::from_points(p0, p1);
+        }
+        if let Some(img) = &mut self.vector_image {
+            let p0 = scale_point(Point::new(img.rect.x0, img.rect.y0), origin, sx, sy);
+            let p1 = scale_point(Point::new(img.rect.x1, img.rect.y1), origin, sx, sy);
+            img.rect = Rect::from_points(p0, p1);
+        }
+        self.base_width = (self.base_width * avg_scale as f32).max(0.25);
+        self.recompute_bounds();
+    }
+
+    /// Rotates the stroke by `angle_rad` radians around `center`.
+    pub fn rotate_around(&mut self, center: Point, angle_rad: f64) {
+        for pt in &mut self.points {
+            pt.pos = rotate_point(pt.pos, center, angle_rad);
+        }
+        if let Some(shape) = &mut self.shape {
+            shape.rotate_around(center, angle_rad);
+        }
+        if let Some(img) = &mut self.bitmap_image {
+            let old_c = img.rect.center();
+            let delta = rotate_point(old_c, center, angle_rad) - old_c;
+            img.rect = img.rect + delta;
+        }
+        if let Some(img) = &mut self.vector_image {
+            let old_c = img.rect.center();
+            let delta = rotate_point(old_c, center, angle_rad) - old_c;
+            img.rect = img.rect + delta;
+        }
+        self.recompute_bounds();
+    }
+
+    /// Tests whether a single pointer click/tap at `world` hits this stroke (including text & images).
+    #[must_use]
+    pub fn hit_test_point(&self, world: Point, tolerance: f64) -> bool {
+        if self.bitmap_image.is_some() || self.vector_image.is_some() || self.text.is_some() {
+            return self.bounds.inflate(tolerance, tolerance).contains(world);
+        }
+        self.intersects_circle(world, tolerance)
+    }
+
+    /// Tests whether this stroke intersects an arbitrary selection polyline `path`.
+    #[must_use]
+    pub fn intersects_polyline(&self, path: &[Point], tolerance: f64) -> bool {
+        if path.is_empty() {
+            return false;
+        }
+        if path.len() == 1 {
+            return self.hit_test_point(path[0], tolerance);
+        }
+        if self.bitmap_image.is_some() || self.vector_image.is_some() || self.text.is_some() {
+            return polyline_intersects_rect(path, self.bounds.inflate(tolerance, tolerance));
+        }
+        let eff = tolerance + f64::from(self.base_width) * 0.5;
+        let r_sq = eff * eff;
+        if let Some(shape) = &self.shape {
+            return shape
+                .to_polylines()
+                .iter()
+                .any(|poly| polylines_intersect(poly, path, r_sq));
+        }
+        let pts: Vec<Point> = self.points.iter().map(|p| p.pos).collect();
+        polylines_intersect(&pts, path, r_sq)
+    }
+
     /// Recomputes the bounding box from scratch.
     pub fn recompute_bounds(&mut self) {
         if let Some(img) = &self.bitmap_image {
@@ -772,6 +899,93 @@ pub fn point_in_polygon(pt: Point, polygon: &[Point]) -> bool {
         j = i;
     }
     inside
+}
+
+fn scale_point(pt: Point, origin: Point, sx: f64, sy: f64) -> Point {
+    Point::new(
+        origin.x + (pt.x - origin.x) * sx,
+        origin.y + (pt.y - origin.y) * sy,
+    )
+}
+
+fn rotate_point(pt: Point, center: Point, angle_rad: f64) -> Point {
+    let (sin_a, cos_a) = angle_rad.sin_cos();
+    let dx = pt.x - center.x;
+    let dy = pt.y - center.y;
+    Point::new(
+        center.x + dx * cos_a - dy * sin_a,
+        center.y + dx * sin_a + dy * cos_a,
+    )
+}
+
+fn polylines_intersect(a: &[Point], b: &[Point], r_sq: f64) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    if a.len() == 1 {
+        return polyline_intersects_circle(b, a[0], r_sq);
+    }
+    if b.len() == 1 {
+        return polyline_intersects_circle(a, b[0], r_sq);
+    }
+    for wa in a.windows(2) {
+        for wb in b.windows(2) {
+            if segments_intersect(wa[0], wa[1], wb[0], wb[1])
+                || dist_sq_point_to_segment(wa[0], wb[0], wb[1]) <= r_sq
+                || dist_sq_point_to_segment(wa[1], wb[0], wb[1]) <= r_sq
+                || dist_sq_point_to_segment(wb[0], wa[0], wa[1]) <= r_sq
+                || dist_sq_point_to_segment(wb[1], wa[0], wa[1]) <= r_sq
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn polyline_intersects_rect(path: &[Point], rect: Rect) -> bool {
+    if path.iter().any(|&p| rect.contains(p)) {
+        return true;
+    }
+    let edges = [
+        (Point::new(rect.x0, rect.y0), Point::new(rect.x1, rect.y0)),
+        (Point::new(rect.x1, rect.y0), Point::new(rect.x1, rect.y1)),
+        (Point::new(rect.x1, rect.y1), Point::new(rect.x0, rect.y1)),
+        (Point::new(rect.x0, rect.y1), Point::new(rect.x0, rect.y0)),
+    ];
+    for w in path.windows(2) {
+        for &(e0, e1) in &edges {
+            if segments_intersect(w[0], w[1], e0, e1) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn segments_intersect(p1: Point, p2: Point, q1: Point, q2: Point) -> bool {
+    let cross = |a: Point, b: Point, c: Point| -> f64 {
+        (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    };
+    let on_seg = |a: Point, b: Point, c: Point| -> bool {
+        b.x >= a.x.min(c.x) - 1e-9
+            && b.x <= a.x.max(c.x) + 1e-9
+            && b.y >= a.y.min(c.y) - 1e-9
+            && b.y <= a.y.max(c.y) + 1e-9
+    };
+    let d1 = cross(q1, q2, p1);
+    let d2 = cross(q1, q2, p2);
+    let d3 = cross(p1, p2, q1);
+    let d4 = cross(p1, p2, q2);
+    if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
+        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+    {
+        return true;
+    }
+    (d1.abs() <= 1e-9 && on_seg(q1, p1, q2))
+        || (d2.abs() <= 1e-9 && on_seg(q1, p2, q2))
+        || (d3.abs() <= 1e-9 && on_seg(p1, q1, p2))
+        || (d4.abs() <= 1e-9 && on_seg(p1, q2, p2))
 }
 
 #[cfg(test)]
@@ -975,5 +1189,29 @@ mod tests {
             Point::new(-10.0, 80.0),
         ];
         assert!(grid.is_enclosed_by_polygon(&lasso));
+    }
+
+    #[test]
+    fn scale_rotate_hit_test_and_intersecting_path_work() {
+        let mut s = Stroke::new(
+            vec![
+                StrokePoint::new(0.0, 0.0, 0.5, 0.0),
+                StrokePoint::new(100.0, 0.0, 0.5, 0.02),
+            ],
+            Color::BLACK,
+            4.0,
+            BrushPreset::Fineliner,
+        );
+        assert!(s.hit_test_point(Point::new(50.0, 1.0), 4.0));
+        assert!(!s.hit_test_point(Point::new(50.0, 20.0), 4.0));
+        assert!(s.intersects_polyline(&[Point::new(50.0, -20.0), Point::new(50.0, 20.0)], 2.0));
+        assert!(!s.intersects_polyline(&[Point::new(50.0, 10.0), Point::new(80.0, 30.0)], 2.0));
+
+        s.scale_from(Point::ZERO, 2.0, 1.5);
+        assert!((s.points[1].pos.x - 200.0).abs() < 1e-6);
+
+        s.rotate_around(Point::ZERO, std::f64::consts::FRAC_PI_2);
+        assert!(s.points[1].pos.x.abs() < 1e-6);
+        assert!((s.points[1].pos.y - 200.0).abs() < 1e-6);
     }
 }

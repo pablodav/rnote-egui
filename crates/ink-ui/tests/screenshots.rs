@@ -146,7 +146,7 @@ fn screenshot_02_dark_dot_grid_ink() {
     let mut app = RnoteApp::new();
     app.toggle_dark_mode();
     app.document.paper.grid_style = GridStyle::Square;
-    app.input.active_tool = ActiveTool::Lasso;
+    app.input.active_tool = ActiveTool::Selector(ink_ui::input::SelectorMode::Rectangle);
     setup_rnote_tabs(&mut app, "lecture_note_1", "~/notes/algebra");
     app.transform.zoom = 0.88;
     app.transform.offset = egui::vec2(162.0, 92.0);

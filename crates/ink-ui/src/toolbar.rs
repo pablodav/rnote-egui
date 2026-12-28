@@ -2,7 +2,7 @@
 
 use crate::i18n::{BUNDLED_LOCALES, I18n};
 use crate::icons::{Icon, icon_button, inline_icon};
-use crate::input::{ActiveTool, ShapeToolMode, ToolMode};
+use crate::input::{ActiveTool, SelectorMode, ShapeToolMode, ToolMode};
 use crate::theme::{RNOTE_SWATCHES, floating_pill_frame, from_egui_color, to_egui_color};
 use crate::{FileDialogRequest, RnoteApp, SecondaryButtonAction, SidebarTab};
 use eframe::egui;
@@ -1404,13 +1404,16 @@ pub fn draw_pen_options_sidebar(app: &mut RnoteApp, ctx: &egui::Context, canvas_
     if app.focus_mode {
         return;
     }
-    let anchor_pos =
-        if app.right_handed_palette_on_right || app.input.active_tool == ActiveTool::Lasso {
-            egui::pos2(canvas_rect.max.x - 14.0, canvas_rect.center().y)
-        } else {
-            egui::pos2(canvas_rect.min.x + 14.0, canvas_rect.center().y)
-        };
-    let pivot = if app.right_handed_palette_on_right || app.input.active_tool == ActiveTool::Lasso {
+    let anchor_pos = if app.right_handed_palette_on_right
+        || matches!(app.input.active_tool, ActiveTool::Selector(_))
+    {
+        egui::pos2(canvas_rect.max.x - 14.0, canvas_rect.center().y)
+    } else {
+        egui::pos2(canvas_rect.min.x + 14.0, canvas_rect.center().y)
+    };
+    let pivot = if app.right_handed_palette_on_right
+        || matches!(app.input.active_tool, ActiveTool::Selector(_))
+    {
         egui::Align2::RIGHT_CENTER
     } else {
         egui::Align2::LEFT_CENTER
@@ -1550,31 +1553,100 @@ pub fn draw_pen_options_sidebar(app: &mut RnoteApp, ctx: &egui::Context, canvas_
                             ui.separator();
                             draw_eraser_size_stepper_and_dots(app, ui);
                         }
-                        ActiveTool::Lasso => {
-                            let _ = icon_button(ui, Icon::SelectorPolygon, true, "Lasso Polygon");
-                            if icon_button(ui, Icon::Duplicate, false, "Duplicate Selection")
+                        ActiveTool::Selector(sel_mode) => {
+                            for (mode_opt, icon, tip) in [
+                                (
+                                    SelectorMode::Polygon,
+                                    Icon::SelectorPolygon,
+                                    "Select With a Polygon",
+                                ),
+                                (
+                                    SelectorMode::Rectangle,
+                                    Icon::SelectorRectangle,
+                                    "Select With a Rectangle",
+                                ),
+                                (
+                                    SelectorMode::Single,
+                                    Icon::SelectorSingle,
+                                    "Select One by One",
+                                ),
+                                (
+                                    SelectorMode::IntersectingPath,
+                                    Icon::SelectorIntersectingPath,
+                                    "Select Intersecting Path",
+                                ),
+                            ] {
+                                if icon_button(ui, icon, sel_mode == mode_opt, app.i18n.tr(tip))
+                                    .clicked()
+                                {
+                                    app.selector_mode = mode_opt;
+                                    app.input.active_tool = ActiveTool::Selector(mode_opt);
+                                }
+                            }
+                            ui.separator();
+                            if icon_button(
+                                ui,
+                                Icon::SelectionLockAspectRatio,
+                                app.selector_lock_aspect_ratio,
+                                app.i18n.tr("Lock Aspect Ratio"),
+                            )
+                            .clicked()
+                            {
+                                app.selector_lock_aspect_ratio = !app.selector_lock_aspect_ratio;
+                            }
+                            if icon_button(
+                                ui,
+                                Icon::SelectionSelectAll,
+                                false,
+                                app.i18n.tr("Select All"),
+                            )
+                            .clicked()
+                            {
+                                app.selected_strokes = app.document.all_stroke_keys();
+                            }
+                            if icon_button(
+                                ui,
+                                Icon::SelectionDeselectAll,
+                                false,
+                                app.i18n.tr("Deselect All"),
+                            )
+                            .clicked()
+                            {
+                                app.selected_strokes.clear();
+                            }
+                            if icon_button(
+                                ui,
+                                Icon::SelectionInvertColor,
+                                false,
+                                app.i18n.tr("Invert Selection Colors"),
+                            )
+                            .clicked()
+                                && !app.selected_strokes.is_empty()
+                            {
+                                app.document
+                                    .invert_selection_brightness(&app.selected_strokes);
+                            }
+                            if icon_button(
+                                ui,
+                                Icon::Duplicate,
+                                false,
+                                app.i18n.tr("Duplicate Selection"),
+                            )
+                            .clicked()
+                                && !app.selected_strokes.is_empty()
+                            {
+                                app.selected_strokes = app.document.duplicate_strokes(
+                                    &app.selected_strokes,
+                                    24.0,
+                                    24.0,
+                                );
+                            }
+                            if icon_button(ui, Icon::Trash, false, app.i18n.tr("Delete Selection"))
                                 .clicked()
                                 && !app.selected_strokes.is_empty()
                             {
-                                let clones: Vec<_> = app
-                                    .selected_strokes
-                                    .iter()
-                                    .filter_map(|&k| app.document.get_stroke(k).cloned())
-                                    .map(|mut s| {
-                                        s.translate(24.0, 24.0);
-                                        s
-                                    })
-                                    .collect();
-                                app.selected_strokes = clones
-                                    .into_iter()
-                                    .map(|s| app.document.add_stroke(s))
-                                    .collect();
-                            }
-                            if icon_button(ui, Icon::Trash, false, "Delete Selection").clicked() {
                                 let keys = std::mem::take(&mut app.selected_strokes);
-                                for k in keys {
-                                    app.document.remove_stroke(k);
-                                }
+                                app.document.remove_strokes_batch(&keys);
                             }
                         }
                         ActiveTool::Tools(mode) => {
@@ -1725,12 +1797,13 @@ pub fn draw_pen_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_rect
                     if icon_button(
                         ui,
                         Icon::PenSelector,
-                        app.input.active_tool == ActiveTool::Lasso,
+                        matches!(app.input.active_tool, ActiveTool::Selector(_)),
                         i18n.tr("Selector"),
                     )
                     .clicked()
+                        && !matches!(app.input.active_tool, ActiveTool::Selector(_))
                     {
-                        app.input.active_tool = ActiveTool::Lasso;
+                        app.input.active_tool = ActiveTool::Selector(app.selector_mode);
                     }
                     if icon_button(
                         ui,

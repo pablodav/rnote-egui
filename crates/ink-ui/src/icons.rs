@@ -45,6 +45,20 @@ pub enum Icon {
     PenSelector,
     /// Lasso polygon selector mode.
     SelectorPolygon,
+    /// Rectangular/square selector mode.
+    SelectorRectangle,
+    /// Click/single-object selector mode.
+    SelectorSingle,
+    /// Intersecting-path selector mode.
+    SelectorIntersectingPath,
+    /// Lock aspect ratio while resizing selection.
+    SelectionLockAspectRatio,
+    /// Select all strokes in document.
+    SelectionSelectAll,
+    /// Deselect all selected strokes.
+    SelectionDeselectAll,
+    /// Invert color brightness of selected strokes.
+    SelectionInvertColor,
     /// Canvas tools (vertical space, zoom, laser).
     PenTools,
     /// Laser pointer tool.
@@ -155,6 +169,29 @@ impl Icon {
             Self::PenSelector => egui::include_image!("../assets/icons/pen-selector-symbolic.svg"),
             Self::SelectorPolygon => {
                 egui::include_image!("../assets/icons/pen-selector-polygon-symbolic.svg")
+            }
+            Self::SelectorRectangle => {
+                egui::include_image!("../assets/icons/pen-selector-rectangle-symbolic.svg")
+            }
+            Self::SelectorSingle => {
+                egui::include_image!("../assets/icons/pen-selector-single-symbolic.svg")
+            }
+            Self::SelectorIntersectingPath => {
+                egui::include_image!("../assets/icons/pen-selector-intersectingpath-symbolic.svg")
+            }
+            Self::SelectionLockAspectRatio => {
+                egui::include_image!(
+                    "../assets/icons/selection-resize-lock-aspectratio-symbolic.svg"
+                )
+            }
+            Self::SelectionSelectAll => {
+                egui::include_image!("../assets/icons/selection-select-all-symbolic.svg")
+            }
+            Self::SelectionDeselectAll => {
+                egui::include_image!("../assets/icons/selection-deselect-all-symbolic.svg")
+            }
+            Self::SelectionInvertColor => {
+                egui::include_image!("../assets/icons/selection-invert-color-symbolic.svg")
             }
             Self::PenTools => egui::include_image!("../assets/icons/pen-tools-symbolic.svg"),
             Self::ToolsLaser => {

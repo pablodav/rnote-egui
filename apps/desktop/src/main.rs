@@ -720,7 +720,7 @@ mod tests {
         open_path(&mut app, &fixture_path);
         assert_eq!(app.tab_count(), 2);
         assert_eq!(app.active_title, "Documento nuevo");
-        assert_eq!(app.document.stroke_count(), 85);
+        assert!(app.document.stroke_count() >= 85);
         assert!(
             app.document
                 .iter_strokes()

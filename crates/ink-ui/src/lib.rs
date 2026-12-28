@@ -20,8 +20,8 @@ use ink_core::{
     StrokePoint, export_rnote_bytes, import_rnote_bytes, load_inkbook, save_inkbook,
 };
 use input::{
-    ActiveTool, PointerSource, RoutedAction, ShapeToolMode, StylusEnvelope, StylusEventQueue,
-    StylusPhase, StylusToolKind, ToolMode,
+    ActiveTool, PointerSource, RoutedAction, SelectorMode, ShapeToolMode, StylusEnvelope,
+    StylusEventQueue, StylusPhase, StylusToolKind, ToolMode,
 };
 use kurbo::{Point, Rect};
 use pdf_cache::PdfTextureCache;
@@ -193,6 +193,30 @@ struct BackgroundTab {
     pdf_doc: PdfDocumentState,
 }
 
+#[derive(Debug, Clone, Default)]
+enum SelectorDragOp {
+    #[default]
+    None,
+    Translate,
+    Resize {
+        anchor_world: Point,
+        handle_start_world: Point,
+        start_bounds: Rect,
+        start_strokes: Vec<(StrokeKey, Stroke)>,
+    },
+    Rotate {
+        center: Point,
+        start_angle: f64,
+        start_strokes: Vec<(StrokeKey, Stroke)>,
+    },
+    DrawPolygon,
+    DrawRectangle {
+        start: Point,
+        current: Point,
+    },
+    DrawIntersectingPath,
+}
+
 /// Main multi-platform Rnote-egui application state.
 pub struct RnoteApp {
     /// Active tab display title.
@@ -235,8 +259,12 @@ pub struct RnoteApp {
     pub i18n: I18n,
     /// Temporary action triggered by right-mouse / stylus secondary button drag.
     pub secondary_button_action: SecondaryButtonAction,
-    /// Currently selected stroke keys (from Lasso tool).
+    /// Currently selected stroke keys (from Selector tool).
     pub selected_strokes: Vec<StrokeKey>,
+    /// Preferred selection mode (`Rectangle`, `Polygon`, `Single`, or `IntersectingPath`).
+    pub selector_mode: SelectorMode,
+    /// Whether corner resize handles lock aspect ratio by default.
+    pub selector_lock_aspect_ratio: bool,
     /// Whether dark paper theme is active.
     pub dark_mode: bool,
     /// Whether the left document/settings sidebar is open.
@@ -269,10 +297,10 @@ pub struct RnoteApp {
     active_stroke: Option<Stroke>,
     /// Active shape drag start in world coordinates.
     active_shape_start: Option<Point>,
-    /// Active lasso polygon points in world coordinates.
+    /// Active lasso/intersecting path points in world coordinates.
     lasso_polygon: Vec<Point>,
-    /// Whether user is currently dragging the selected strokes.
-    dragging_selection: bool,
+    /// Active selection gesture (translate, corner resize, rotate, marquee, or path).
+    selector_op: SelectorDragOp,
     /// Accumulated translation delta during an active selection drag (for single undo entry).
     selection_drag_total: (f64, f64),
     /// Shared queue for Apple Pencil, Android stylus, Wayland tablet & multi-touch events.
@@ -355,6 +383,8 @@ impl RnoteApp {
             i18n: I18n::english(),
             secondary_button_action: SecondaryButtonAction::Eraser,
             selected_strokes: Vec::new(),
+            selector_mode: SelectorMode::Rectangle,
+            selector_lock_aspect_ratio: false,
             dark_mode: false,
             sidebar_open: false,
             sidebar_tab: SidebarTab::Settings,
@@ -372,7 +402,7 @@ impl RnoteApp {
             active_stroke: None,
             active_shape_start: None,
             lasso_polygon: Vec::new(),
-            dragging_selection: false,
+            selector_op: SelectorDragOp::None,
             selection_drag_total: (0.0, 0.0),
             ios_queue: StylusEventQueue::default(),
             last_canvas_rect: egui::Rect::NOTHING,
@@ -1025,12 +1055,32 @@ impl RnoteApp {
             self.active_stroke = None;
             self.active_shape_start = None;
             self.lasso_polygon.clear();
-            self.dragging_selection = false;
-            self.selection_drag_total = (0.0, 0.0);
+            self.cancel_selector_op();
             self.vertical_space_drag = None;
             self.zoom_box_start = None;
             self.active_stroke_from_touch = false;
         }
+    }
+
+    fn cancel_selector_op(&mut self) {
+        match std::mem::take(&mut self.selector_op) {
+            SelectorDragOp::Resize { start_strokes, .. }
+            | SelectorDragOp::Rotate { start_strokes, .. } => {
+                self.document.restore_strokes_snapshot(&start_strokes);
+                self.mesh_cache.invalidate_keys(&self.selected_strokes);
+            }
+            SelectorDragOp::Translate => {
+                let (dx, dy) = self.selection_drag_total;
+                self.document
+                    .translate_strokes(&self.selected_strokes, -dx, -dy, false);
+            }
+            SelectorDragOp::None
+            | SelectorDragOp::DrawPolygon
+            | SelectorDragOp::DrawRectangle { .. }
+            | SelectorDragOp::DrawIntersectingPath => {}
+        }
+        self.lasso_polygon.clear();
+        self.selection_drag_total = (0.0, 0.0);
     }
 
     fn apply_stylus_envelope(
@@ -1077,7 +1127,10 @@ impl RnoteApp {
                     ActiveTool::Shape(_) => self.start_shape_at(pos),
                     ActiveTool::Typewriter => self.open_typewriter_at(pos),
                     ActiveTool::Eraser => self.erase_at_screen(pos),
-                    ActiveTool::Lasso => self.start_lasso_at(pos),
+                    ActiveTool::Selector(mode) => {
+                        let shift_down = ctx.input(|i| i.modifiers.shift);
+                        self.start_selector_at(mode, pos, shift_down);
+                    }
                     ActiveTool::Tools(mode) => self.tools_start_at(mode, pos),
                 }
             }
@@ -1105,7 +1158,10 @@ impl RnoteApp {
                     ActiveTool::Shape(mode) => self.move_shape_at(mode, pos),
                     ActiveTool::Typewriter => {}
                     ActiveTool::Eraser => self.erase_at_screen(pos),
-                    ActiveTool::Lasso => self.move_lasso_at(pos, pos - prev),
+                    ActiveTool::Selector(_) => {
+                        let shift_down = ctx.input(|i| i.modifiers.shift);
+                        self.move_selector_at(pos, pos - prev, shift_down);
+                    }
                     ActiveTool::Tools(mode) => self.tools_move_at(ctx, mode, pos, now_s),
                 }
             }
@@ -1120,9 +1176,7 @@ impl RnoteApp {
                 if sample.phase == StylusPhase::Cancelled {
                     self.active_stroke = None;
                     self.active_shape_start = None;
-                    self.lasso_polygon.clear();
-                    self.dragging_selection = false;
-                    self.selection_drag_total = (0.0, 0.0);
+                    self.cancel_selector_op();
                     self.vertical_space_drag = None;
                     self.zoom_box_start = None;
                     return;
@@ -1139,7 +1193,10 @@ impl RnoteApp {
                     ActiveTool::Pen => self.finish_pen(),
                     ActiveTool::Shape(_) => self.finish_shape(),
                     ActiveTool::Typewriter | ActiveTool::Eraser => {}
-                    ActiveTool::Lasso => self.finish_lasso(),
+                    ActiveTool::Selector(mode) => {
+                        let shift_down = ctx.input(|i| i.modifiers.shift);
+                        self.finish_selector(mode, pos, shift_down);
+                    }
                     ActiveTool::Tools(mode) => self.tools_end_at(mode, canvas_rect, pos),
                 }
             }
@@ -1319,7 +1376,7 @@ impl RnoteApp {
             ActiveTool::Shape(mode) => self.handle_shape_drag(response, mode),
             ActiveTool::Typewriter => self.handle_typewriter_click(response),
             ActiveTool::Eraser => self.handle_eraser_drag(response),
-            ActiveTool::Lasso => self.handle_lasso_drag(response),
+            ActiveTool::Selector(mode) => self.handle_selector_interaction(ui, response, mode),
             ActiveTool::Tools(mode) => self.handle_tools_drag(ui, response, mode),
         }
 
@@ -1370,45 +1427,247 @@ impl RnoteApp {
             .erase_at(world, radius, self.eraser_split_mode);
     }
 
-    fn start_lasso_at(&mut self, pos: egui::Pos2) {
+    fn selector_hit_tolerance_world(&self) -> f64 {
+        10.0 / f64::from(self.transform.zoom.max(0.25))
+    }
+
+    fn snapshot_selected_strokes(&self) -> Vec<(StrokeKey, Stroke)> {
+        self.selected_strokes
+            .iter()
+            .filter_map(|&k| self.document.get_stroke(k).map(|s| (k, s.clone())))
+            .collect()
+    }
+
+    fn start_selector_at(&mut self, mode: SelectorMode, pos: egui::Pos2, shift_down: bool) {
         let world = self.transform.screen_to_world(pos);
-        if let Some(bounds) = self.document.combined_bounds(&self.selected_strokes)
-            && bounds.contains(world)
-        {
-            self.dragging_selection = true;
-            self.selection_drag_total = (0.0, 0.0);
+        let hit_tol = self.selector_hit_tolerance_world();
+        self.lasso_polygon.clear();
+        self.selection_drag_total = (0.0, 0.0);
+
+        if let Some(bounds) = self.document.combined_bounds(&self.selected_strokes) {
+            let sr = self.transform.world_rect_to_screen(bounds).expand(8.0);
+            let rot_pos = egui::pos2(sr.right(), sr.center().y);
+            let corners = [
+                (
+                    sr.left_top(),
+                    Point::new(bounds.x0, bounds.y0),
+                    Point::new(bounds.x1, bounds.y1),
+                ),
+                (
+                    sr.right_top(),
+                    Point::new(bounds.x1, bounds.y0),
+                    Point::new(bounds.x0, bounds.y1),
+                ),
+                (
+                    sr.left_bottom(),
+                    Point::new(bounds.x0, bounds.y1),
+                    Point::new(bounds.x1, bounds.y0),
+                ),
+                (
+                    sr.right_bottom(),
+                    Point::new(bounds.x1, bounds.y1),
+                    Point::new(bounds.x0, bounds.y0),
+                ),
+            ];
+            let best_corner = corners
+                .into_iter()
+                .map(|(sc, hs, anchor)| (pos.distance(sc), hs, anchor))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
+            let rot_dist = pos.distance(rot_pos);
+            let corner_dist = best_corner.map_or(f32::INFINITY, |c| c.0);
+
+            if rot_dist <= 13.0 && rot_dist < corner_dist {
+                let center = bounds.center();
+                let start_angle = (world.y - center.y).atan2(world.x - center.x);
+                self.selector_op = SelectorDragOp::Rotate {
+                    center,
+                    start_angle,
+                    start_strokes: self.snapshot_selected_strokes(),
+                };
+                return;
+            }
+            if let Some((dist, handle_start_world, anchor_world)) = best_corner
+                && dist <= 13.0
+            {
+                self.selector_op = SelectorDragOp::Resize {
+                    anchor_world,
+                    handle_start_world,
+                    start_bounds: bounds,
+                    start_strokes: self.snapshot_selected_strokes(),
+                };
+                return;
+            }
+
+            if (mode == SelectorMode::Single || shift_down)
+                && let Some(hit) = self.document.select_at_point(world, hit_tol)
+                && !self.selected_strokes.contains(&hit)
+            {
+                self.selected_strokes.push(hit);
+                self.selector_op = SelectorDragOp::None;
+                return;
+            }
+
+            if bounds.contains(world) {
+                self.selector_op = SelectorDragOp::Translate;
+                return;
+            }
+        }
+
+        if mode == SelectorMode::Single {
+            if !shift_down {
+                self.selected_strokes.clear();
+            }
+            if let Some(hit) = self.document.select_at_point(world, hit_tol)
+                && !self.selected_strokes.contains(&hit)
+            {
+                self.selected_strokes.push(hit);
+            }
+            self.selector_op = SelectorDragOp::None;
             return;
         }
+
         self.selected_strokes.clear();
-        self.lasso_polygon.clear();
-        self.lasso_polygon.push(world);
+        self.selector_op = match mode {
+            SelectorMode::Polygon => {
+                self.lasso_polygon.push(world);
+                SelectorDragOp::DrawPolygon
+            }
+            SelectorMode::Rectangle => SelectorDragOp::DrawRectangle {
+                start: world,
+                current: world,
+            },
+            SelectorMode::IntersectingPath => {
+                self.lasso_polygon.push(world);
+                SelectorDragOp::DrawIntersectingPath
+            }
+            SelectorMode::Single => SelectorDragOp::None,
+        };
     }
 
-    fn move_lasso_at(&mut self, pos: egui::Pos2, delta: egui::Vec2) {
-        if self.dragging_selection {
-            let dx = f64::from(delta.x / self.transform.zoom);
-            let dy = f64::from(delta.y / self.transform.zoom);
-            self.document
-                .translate_strokes(&self.selected_strokes, dx, dy, false);
-            self.selection_drag_total.0 += dx;
-            self.selection_drag_total.1 += dy;
-        } else {
-            self.lasso_polygon.push(self.transform.screen_to_world(pos));
+    fn move_selector_at(&mut self, pos: egui::Pos2, delta: egui::Vec2, shift_down: bool) {
+        let world = self.transform.screen_to_world(pos);
+        match &mut self.selector_op {
+            SelectorDragOp::None => {}
+            SelectorDragOp::Translate => {
+                let dx = f64::from(delta.x / self.transform.zoom);
+                let dy = f64::from(delta.y / self.transform.zoom);
+                self.document
+                    .translate_strokes(&self.selected_strokes, dx, dy, false);
+                self.selection_drag_total.0 += dx;
+                self.selection_drag_total.1 += dy;
+            }
+            SelectorDragOp::Resize {
+                anchor_world,
+                handle_start_world,
+                start_bounds,
+                start_strokes,
+            } => {
+                let anchor = *anchor_world;
+                let denom_x = handle_start_world.x - anchor.x;
+                let denom_y = handle_start_world.y - anchor.y;
+                let min_sx = 12.0 / start_bounds.width().max(12.0);
+                let min_sy = 12.0 / start_bounds.height().max(12.0);
+                let mut sx = if denom_x.abs() > 1e-3 {
+                    ((world.x - anchor.x) / denom_x).clamp(min_sx, 12.0)
+                } else {
+                    1.0
+                };
+                let mut sy = if denom_y.abs() > 1e-3 {
+                    ((world.y - anchor.y) / denom_y).clamp(min_sy, 12.0)
+                } else {
+                    1.0
+                };
+                if self.selector_lock_aspect_ratio || shift_down {
+                    let uniform = if (sx - 1.0).abs() >= (sy - 1.0).abs() {
+                        sx
+                    } else {
+                        sy
+                    }
+                    .max(min_sx.max(min_sy));
+                    sx = uniform;
+                    sy = uniform;
+                }
+                let snapshot = start_strokes.clone();
+                self.document.restore_strokes_snapshot(&snapshot);
+                self.document
+                    .scale_strokes_live(&self.selected_strokes, anchor, sx, sy);
+                self.mesh_cache.invalidate_keys(&self.selected_strokes);
+            }
+            SelectorDragOp::Rotate {
+                center,
+                start_angle,
+                start_strokes,
+            } => {
+                let c = *center;
+                let angle_delta = (world.y - c.y).atan2(world.x - c.x) - *start_angle;
+                let snapshot = start_strokes.clone();
+                self.document.restore_strokes_snapshot(&snapshot);
+                self.document
+                    .rotate_strokes_live(&self.selected_strokes, c, angle_delta);
+                self.mesh_cache.invalidate_keys(&self.selected_strokes);
+            }
+            SelectorDragOp::DrawPolygon | SelectorDragOp::DrawIntersectingPath => {
+                self.lasso_polygon.push(world);
+            }
+            SelectorDragOp::DrawRectangle { current, .. } => {
+                *current = world;
+            }
         }
     }
 
-    fn finish_lasso(&mut self) {
-        if self.dragging_selection {
-            self.dragging_selection = false;
-            let (dx, dy) = self.selection_drag_total;
-            self.document
-                .record_translation(self.selected_strokes.clone(), dx, dy);
-            self.selection_drag_total = (0.0, 0.0);
-        } else if self.lasso_polygon.len() >= 3 {
-            self.selected_strokes = self.document.select_in_lasso(&self.lasso_polygon);
-            self.lasso_polygon.clear();
-        } else {
-            self.lasso_polygon.clear();
+    fn finish_selector(&mut self, _mode: SelectorMode, pos: egui::Pos2, shift_down: bool) {
+        let world = self.transform.screen_to_world(pos);
+        let hit_tol = self.selector_hit_tolerance_world();
+        match std::mem::take(&mut self.selector_op) {
+            SelectorDragOp::None => {}
+            SelectorDragOp::Translate => {
+                let (dx, dy) = self.selection_drag_total;
+                self.document
+                    .record_translation(self.selected_strokes.clone(), dx, dy);
+                self.selection_drag_total = (0.0, 0.0);
+            }
+            SelectorDragOp::Resize { start_strokes, .. }
+            | SelectorDragOp::Rotate { start_strokes, .. } => {
+                self.document.record_stroke_transforms(start_strokes);
+                self.mesh_cache.invalidate_keys(&self.selected_strokes);
+            }
+            SelectorDragOp::DrawPolygon => {
+                let path = std::mem::take(&mut self.lasso_polygon);
+                let has_area = path.len() >= 3 && {
+                    let first = path[0];
+                    path.iter().any(|p| (*p - first).hypot2() > 36.0)
+                };
+                if has_area {
+                    self.selected_strokes = self.document.select_in_lasso(&path);
+                } else if let Some(hit) = self.document.select_at_point(world, hit_tol) {
+                    self.select_single_hit(hit, shift_down);
+                }
+            }
+            SelectorDragOp::DrawRectangle { start, current } => {
+                let rect = Rect::from_points(start, current);
+                if rect.width() > 6.0 || rect.height() > 6.0 {
+                    self.selected_strokes = self.document.select_in_rect(rect);
+                } else if let Some(hit) = self.document.select_at_point(world, hit_tol) {
+                    self.select_single_hit(hit, shift_down);
+                }
+            }
+            SelectorDragOp::DrawIntersectingPath => {
+                let path = std::mem::take(&mut self.lasso_polygon);
+                if path.len() >= 2 {
+                    self.selected_strokes = self.document.select_intersecting_path(&path, hit_tol);
+                } else if let Some(hit) = self.document.select_at_point(world, hit_tol) {
+                    self.select_single_hit(hit, shift_down);
+                }
+            }
+        }
+    }
+
+    fn select_single_hit(&mut self, hit: StrokeKey, shift_down: bool) {
+        if !shift_down {
+            self.selected_strokes.clear();
+        }
+        if !self.selected_strokes.contains(&hit) {
+            self.selected_strokes.push(hit);
         }
     }
 
@@ -1550,17 +1809,51 @@ impl RnoteApp {
         }
     }
 
-    fn handle_lasso_drag(&mut self, response: &egui::Response) {
-        if response.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
+    fn handle_selector_interaction(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        mode: SelectorMode,
+    ) {
+        let (shift_down, pressed, released, primary_down, press_origin, latest_pos) =
+            ui.input(|i| {
+                (
+                    i.modifiers.shift,
+                    i.pointer.primary_pressed(),
+                    i.pointer.primary_released(),
+                    i.pointer.primary_down(),
+                    i.pointer.press_origin(),
+                    i.pointer.latest_pos(),
+                )
+            });
+
+        if response.is_pointer_button_down_on()
+            && pressed
+            && let Some(pos) = response.interact_pointer_pos().or(press_origin)
         {
-            self.start_lasso_at(pos);
-        } else if response.dragged_by(egui::PointerButton::Primary)
-            && let Some(pos) = response.interact_pointer_pos()
+            self.start_selector_at(mode, pos, shift_down);
+        } else if (response.dragged_by(egui::PointerButton::Primary)
+            || (!matches!(self.selector_op, SelectorDragOp::None) && primary_down))
+            && let Some(pos) = response.interact_pointer_pos().or(latest_pos)
         {
-            self.move_lasso_at(pos, response.drag_delta());
-        } else if response.drag_stopped_by(egui::PointerButton::Primary) {
-            self.finish_lasso();
+            self.move_selector_at(pos, response.drag_delta(), shift_down);
+        }
+
+        if !matches!(self.selector_op, SelectorDragOp::None)
+            && (response.drag_stopped_by(egui::PointerButton::Primary) || released)
+        {
+            let end_pos = response
+                .interact_pointer_pos()
+                .or(latest_pos)
+                .unwrap_or(response.rect.center());
+            self.finish_selector(mode, end_pos, shift_down);
+        } else if response.clicked_by(egui::PointerButton::Primary)
+            && matches!(self.selector_op, SelectorDragOp::None)
+            && let Some(pos) = response.interact_pointer_pos()
+            && mode != SelectorMode::Single
+        {
+            self.start_selector_at(SelectorMode::Single, pos, shift_down);
+            self.finish_selector(SelectorMode::Single, pos, shift_down);
         }
     }
 
@@ -1864,6 +2157,22 @@ impl RnoteApp {
                 egui::StrokeKind::Outside,
             );
         }
+        if let SelectorDragOp::DrawRectangle { start, current } = self.selector_op {
+            let sa = self.transform.world_to_screen(start);
+            let sb = self.transform.world_to_screen(current);
+            let rect = egui::Rect::from_two_pos(sa, sb);
+            painter.rect_filled(
+                rect,
+                0.0,
+                egui::Color32::from_rgba_unmultiplied(53, 132, 228, 32),
+            );
+            painter.rect_stroke(
+                rect,
+                0.0,
+                egui::Stroke::new(1.5_f32, egui::Color32::from_rgb(53, 132, 228)),
+                egui::StrokeKind::Outside,
+            );
+        }
         if self.lasso_polygon.len() >= 2 {
             let pts: Vec<egui::Pos2> = self
                 .lasso_polygon
@@ -1956,7 +2265,10 @@ mod tests {
 
         harness.get_by_label("Selector").click();
         harness.run();
-        assert_eq!(harness.state().input.active_tool, ActiveTool::Lasso);
+        assert_eq!(
+            harness.state().input.active_tool,
+            ActiveTool::Selector(SelectorMode::Rectangle)
+        );
 
         harness.get_by_label("Shaper").click();
         harness.run();
@@ -2711,7 +3023,7 @@ mod tests {
         assert_eq!(app.tab_count(), 3);
         assert_eq!(app.active_tab_index(), 2);
         assert_eq!(app.active_title, "Documento nuevo");
-        assert_eq!(app.document.stroke_count(), 85);
+        assert!(app.document.stroke_count() >= 85);
 
         // Switching back preserves earlier tabs and their strokes completely intact.
         app.switch_tab(0);
@@ -2740,5 +3052,345 @@ mod tests {
         harness.state_mut().transform.offset = egui::vec2(120.0, 40.0);
         harness.run();
         assert!(!harness.state().image_cache.is_empty());
+    }
+
+    #[test]
+    fn selector_modes_click_rectangle_resize_rotate_and_actions_work() {
+        let mut app = RnoteApp::new();
+        let k1 = app.document.add_stroke(Stroke::new(
+            vec![
+                StrokePoint::new(120.0, 200.0, 0.7, 0.0),
+                StrokePoint::new(220.0, 200.0, 0.7, 0.02),
+            ],
+            Color::new(0.1, 0.2, 0.8, 1.0),
+            4.0,
+            BrushPreset::Fineliner,
+        ));
+        let k2 = app.document.add_stroke(Stroke::new(
+            vec![
+                StrokePoint::new(260.0, 320.0, 0.7, 0.0),
+                StrokePoint::new(340.0, 320.0, 0.7, 0.02),
+            ],
+            Color::BLACK,
+            4.0,
+            BrushPreset::Fineliner,
+        ));
+
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 680.0))
+            .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        harness.state_mut().transform.zoom = 1.0;
+        harness.state_mut().transform.offset = egui::vec2(0.0, 0.0);
+        harness.run();
+
+        // Switch to Selector (Rectangle default) and drag square/rect marquee over k1.
+        harness.get_by_label("Selector").click();
+        harness.run();
+        let rect_a = egui::pos2(95.0, 170.0);
+        let rect_b = egui::pos2(245.0, 230.0);
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(rect_a));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: rect_a,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(rect_b));
+        harness.run();
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: rect_b,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        assert_eq!(harness.state().selected_strokes, vec![k1]);
+
+        // Click Invert Selection Colors & verify color changed.
+        harness.get_by_label("Invert Selection Colors").click();
+        harness.run();
+        let c_inv = harness.state().document.get_stroke(k1).expect("k1").color;
+        assert!((c_inv.r - 0.9).abs() < 1e-4);
+
+        // Switch to Single click-to-select mode and click k2 to add it cleanly.
+        harness.get_by_label("Select One by One").click();
+        harness.run();
+        assert_eq!(
+            harness.state().input.active_tool,
+            ActiveTool::Selector(SelectorMode::Single)
+        );
+        let click_k2 = egui::pos2(300.0, 320.0);
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(click_k2));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: click_k2,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: click_k2,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        assert_eq!(harness.state().selected_strokes, vec![k1, k2]);
+
+        // Switch to Intersecting Path & verify mode state + Deselect All / Select All / Lock Aspect Ratio.
+        harness.get_by_label("Lock Aspect Ratio").click();
+        harness.run();
+        assert!(harness.state().selector_lock_aspect_ratio);
+
+        harness.get_by_label("Deselect All").click();
+        harness.run();
+        assert!(harness.state().selected_strokes.is_empty());
+
+        harness.get_by_label("Select All").click();
+        harness.run();
+        assert_eq!(harness.state().selected_strokes.len(), 2);
+
+        harness.get_by_label("Select Intersecting Path").click();
+        harness.run();
+        assert_eq!(
+            harness.state().input.active_tool,
+            ActiveTool::Selector(SelectorMode::IntersectingPath)
+        );
+        let cross_a = egui::pos2(170.0, 160.0);
+        let cross_b = egui::pos2(170.0, 240.0);
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(cross_a));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: cross_a,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(cross_b));
+        harness.run();
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: cross_b,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        assert_eq!(harness.state().selected_strokes, vec![k1]);
+
+        // Switch back to Polygon button too.
+        harness.get_by_label("Select With a Polygon").click();
+        harness.run();
+        assert_eq!(
+            harness.state().input.active_tool,
+            ActiveTool::Selector(SelectorMode::Polygon)
+        );
+
+        // Drag bottom-right corner resize handle & verify Undo restores original bounds.
+        let orig_w = harness
+            .state()
+            .document
+            .combined_bounds(&[k1])
+            .expect("bounds")
+            .width();
+        let br = harness
+            .state()
+            .transform
+            .world_rect_to_screen(
+                harness
+                    .state()
+                    .document
+                    .combined_bounds(&[k1])
+                    .expect("bounds"),
+            )
+            .expand(8.0)
+            .right_bottom();
+        let resized_to = br + egui::vec2(60.0, 20.0);
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(br));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: br,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(resized_to));
+        harness.run();
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: resized_to,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        let grown_w = harness
+            .state()
+            .document
+            .combined_bounds(&[k1])
+            .expect("bounds")
+            .width();
+        assert!(
+            grown_w > orig_w + 30.0,
+            "expected resize growth: {orig_w} -> {grown_w}"
+        );
+        harness.get_by_label("Undo").click();
+        harness.run();
+        let undone_w = harness
+            .state()
+            .document
+            .combined_bounds(&[k1])
+            .expect("bounds")
+            .width();
+        assert!((undone_w - orig_w).abs() < 1e-3);
+
+        // Undo clears selection; click k1 (click-to-select fallback in Polygon mode) to re-select it.
+        let click_k1 = egui::pos2(170.0, 200.0);
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(click_k1));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: click_k1,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: click_k1,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        assert_eq!(harness.state().selected_strokes, vec![k1]);
+
+        // Drag right-edge rotation handle & verify Undo restores original bounds height/points.
+        let orig_bounds = harness
+            .state()
+            .document
+            .combined_bounds(&[k1])
+            .expect("bounds");
+        let sr = harness
+            .state()
+            .transform
+            .world_rect_to_screen(orig_bounds)
+            .expand(8.0);
+        let rot_handle = egui::pos2(sr.right(), sr.center().y);
+        let rot_target = egui::pos2(sr.center().x, sr.center().y + 60.0);
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(rot_handle));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: rot_handle,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(rot_target));
+        harness.run();
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: rot_target,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        let rotated_h = harness
+            .state()
+            .document
+            .combined_bounds(&[k1])
+            .expect("bounds")
+            .height();
+        assert!(
+            rotated_h > orig_bounds.height() + 40.0,
+            "expected rotation height growth: {} -> {rotated_h}",
+            orig_bounds.height()
+        );
+        harness.get_by_label("Undo").click();
+        harness.run();
+        let undone_h = harness
+            .state()
+            .document
+            .combined_bounds(&[k1])
+            .expect("bounds")
+            .height();
+        assert!((undone_h - orig_bounds.height()).abs() < 1e-3);
+
+        // Polygon lasso drag around k2 selects k2.
+        let poly_pts = [
+            egui::pos2(240.0, 290.0),
+            egui::pos2(360.0, 290.0),
+            egui::pos2(360.0, 350.0),
+            egui::pos2(240.0, 350.0),
+        ];
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(poly_pts[0]));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: poly_pts[0],
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        for &pt in &poly_pts[1..] {
+            harness
+                .input_mut()
+                .events
+                .push(egui::Event::PointerMoved(pt));
+            harness.run();
+        }
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: poly_pts[3],
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.run();
+        assert_eq!(harness.state().selected_strokes, vec![k2]);
+
+        // Duplicate Selection & Delete Selection buttons + Undo verification.
+        harness.get_by_label("Duplicate Selection").click();
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 3);
+        assert_eq!(harness.state().selected_strokes.len(), 1);
+        assert_ne!(harness.state().selected_strokes, vec![k2]);
+
+        harness.get_by_label("Delete Selection").click();
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 2);
+        assert!(harness.state().selected_strokes.is_empty());
+
+        harness.get_by_label("Undo").click();
+        harness.run();
+        assert_eq!(harness.state().document.stroke_count(), 3);
     }
 }

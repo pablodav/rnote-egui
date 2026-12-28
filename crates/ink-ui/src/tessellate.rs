@@ -45,6 +45,13 @@ pub struct StrokeMeshCache {
 }
 
 impl StrokeMeshCache {
+    /// Invalidates cached tessellations for `keys` after non-translation geometry mutations.
+    pub fn invalidate_keys(&mut self, keys: &[StrokeKey]) {
+        for key in keys {
+            self.entries.remove(key);
+        }
+    }
+
     /// Returns a screen-space [`egui::Mesh`] for `stroke`, reusing its cached world mesh when unchanged.
     pub fn get_or_build(
         &mut self,
