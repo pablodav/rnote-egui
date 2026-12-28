@@ -73,7 +73,7 @@ With [Inno Setup 6](https://jrsoftware.org/isinfo.php) installed:
 ```powershell
 cargo build --release -p desktop
 iscc packaging\windows\rnote-egui.iss
-# Outputs: target\windows-installer\rnote-egui-0.1.0-win64-setup.exe
+# Outputs: target\windows-installer\rnote-egui-0.2.0-win64-setup.exe
 ```
 
 The installer uses `packaging/icons/rnote-egui.ico`, registers `.inkbook` and `.rnote` Explorer file associations, and bundles translations for English, Spanish, French, and German.
@@ -125,9 +125,9 @@ This compiles `librnote_egui_android.so` (`arm64-v8a`) with `--no-default-featur
 
 ## 6. Automated GitHub Release Pipeline
 
-Tagging a release (`git tag v0.1.0 && git push --tags`) or triggering **Actions → Release Multi-Platform Packages → Run workflow** builds distributable end-user packages:
+Tagging a release (`git tag v0.2.0 && git push --tags`) or triggering **Actions → Release Multi-Platform Packages → Run workflow** builds distributable end-user packages:
 - **Linux (`x86_64`):** `rnote-egui-linux-x86_64.flatpak` (single-file Flatpak bundle) + `rnote-egui-linux-x86_64.tar.gz` (binary + XDG desktop/MIME/icons + `install-user.sh`)
-- **Windows (`x86_64`):** `rnote-egui-0.1.0-win64-setup.exe` (Inno Setup installer) + `rnote-egui-win64-portable.zip`
+- **Windows (`x86_64`):** `rnote-egui-0.2.0-win64-setup.exe` (Inno Setup installer) + `rnote-egui-win64-portable.zip`
 - **macOS (`arm64`/`x86_64` runner):** `rnote-egui-macos.dmg`
 - **iPadOS:** `rnote-egui-ipados-unsigned.ipa`
 - **Android Tablet (`arm64-v8a`):** `rnote-egui-android-arm64.apk`

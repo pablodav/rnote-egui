@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Changed
 - **Full-Stack Pins, Security & LTS Upgrade (`Cargo.toml`, `deny.toml`, `.github/workflows/`, `packaging/flatpak/`, `apps/android/`):**
   - Upgraded Rust workspace MSRV (`1.85` -> `1.95`) and direct dependencies to latest upstream releases: `egui` / `eframe` / `egui_extras` / `egui_kittest` (`0.31` -> `0.38.1`, bringing `skrifa`/`vello_cpu` text shaping and `wgpu 30.0.2`), `hayro` (`0.8` -> `0.10.0`), `rfd` (`0.15` -> `0.18.0`), `kurbo` (`0.11` -> `0.13.2`), `rstar` (`0.12` -> `0.14.0`), `base64` (`0.21` -> `0.23.1`), `proptest` (`1.6` -> `1.12.0`), `approx` (`0.5` -> `0.7.2`), and compatible patch/compression updates.
@@ -18,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - **Ready-to-Install End-User Release Packaging (`.github/workflows/release.yml`, `packaging/`, `apps/android/`):**
-  - Updated `release.yml` to build and publish ready-to-install assets on `v*` tags: `rnote-egui-linux-x86_64.flatpak` (single-file Flatpak bundle targeting Freedesktop `25.08`), `rnote-egui-android-arm64.apk` (Android tablet debug-signed APK via Gradle 8.10.2 + `androidx.appcompat`), `rnote-egui-ipados-unsigned.ipa` (sideloadable iPadOS `.ipa`), `rnote-egui-macos.dmg` (ad-hoc signed), `rnote-egui-0.1.0-win64-setup.exe` + `rnote-egui-win64-portable.zip`, and `rnote-egui-linux-x86_64.tar.gz` (with `install-user.sh`).
+  - Updated `release.yml` to build and publish ready-to-install assets on `v*` tags: `rnote-egui-linux-x86_64.flatpak` (single-file Flatpak bundle targeting Freedesktop `26.08`), `rnote-egui-android-arm64.apk` (Android tablet debug-signed APK via Gradle `9.9.4` + `AGP 9.5.3` + `androidx.appcompat:1.8.0`), `rnote-egui-ipados-unsigned.ipa` (sideloadable iPadOS `.ipa`), `rnote-egui-macos.dmg` (ad-hoc signed), `rnote-egui-0.2.0-win64-setup.exe` + `rnote-egui-win64-portable.zip`, and `rnote-egui-linux-x86_64.tar.gz` (with `install-user.sh`).
 - **Upstream-Faithful Selector Tool Parity (`ink-core`, `ink-ui`):**
   - Replaced freehand-only `ActiveTool::Lasso` with `ActiveTool::Selector(SelectorMode)` supporting all 4 upstream Rnote selector modes: **Rectangle / Square** (`SelectorMode::Rectangle`, default), **Freehand Lasso Polygon** (`SelectorMode::Polygon`), **Click / Tap One by One** (`SelectorMode::Single`, plus click-to-select fallback in all modes), and **Intersecting Path** (`SelectorMode::IntersectingPath`).
   - Added 7 normalized white upstream Rnote SVG icons (`pen-selector-rectangle-symbolic`, `pen-selector-single-symbolic`, `pen-selector-intersectingpath-symbolic`, `selection-resize-lock-aspectratio-symbolic`, `selection-select-all-symbolic`, `selection-deselect-all-symbolic`, `selection-invert-color-symbolic` — normalized all selector/selection icons to `#ffffff` for crisp light/dark tinting) and Spanish translations.

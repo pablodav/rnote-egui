@@ -35,6 +35,11 @@
   </provides>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.2.0" date="2026-12-28">
+      <description>
+        <p>Multi-platform egui 0.38.1 / wgpu 30.0.2 release targeting Freedesktop 26.08, Windows, macOS, iPadOS, and Android (AGP 9.5.3 / NDK r30), with full .rnote image/SVG/text interoperability, upstream selector parity, and zero RustSec advisory ignores.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-26">
       <description>
         <p>Initial multi-platform egui release with pure-Rust rendering, Libadwaita-styled sidebar, .inkbook/.rnote interoperability, and packaging definitions for Flatpak, Windows, macOS, iPadOS, and Android.</p>
