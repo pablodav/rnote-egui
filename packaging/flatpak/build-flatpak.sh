@@ -47,6 +47,8 @@ if [ ! -d "${VENDOR_DIR}" ]; then
 fi
 
 echo "==> Building Flatpak with flatpak-builder..."
+rm -rf "${REPO_DIR}" "${BUILD_DIR}"
+mkdir -p "${ROOT_DIR}/target"
 flatpak-builder \
   --user \
   --install-deps-from=flathub \
