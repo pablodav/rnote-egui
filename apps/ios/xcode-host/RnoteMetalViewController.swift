@@ -1,6 +1,22 @@
 import UIKit
 import QuartzCore
 
+@main
+final class AppDelegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        let win = UIWindow(frame: UIScreen.main.bounds)
+        win.rootViewController = RnoteMetalViewController()
+        win.makeKeyAndVisible()
+        self.window = win
+        return true
+    }
+}
+
 /// Minimal UIKit + CAMetalLayer host forwarding 240Hz coalesced Apple Pencil samples
 /// and two-finger pan/zoom gestures to `librnote_egui_ios.a`.
 final class RnoteMetalViewController: UIViewController {
