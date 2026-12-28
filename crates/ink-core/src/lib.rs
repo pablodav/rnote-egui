@@ -23,6 +23,10 @@ pub use hayro_provider::HayroPdfProvider;
 pub use pdf::{PdfBitmap, PdfDocumentState, PdfError, PdfPageLayout, PdfProvider};
 pub use spatial::SpatialIndex;
 pub use storage::{
-    StorageError, import_rnote_bytes, load_inkbook, probe_rnote_bytes, save_inkbook,
+    StorageError, export_rnote_bytes, import_rnote_bytes, load_inkbook, probe_rnote_bytes,
+    save_inkbook,
 };
-pub use stroke::{BrushPreset, Color, ShapeKind, Stroke, StrokeKey, StrokeLayer, StrokePoint};
+pub use stroke::{
+    BitmapImageData, BrushPreset, Color, ShapeKind, Stroke, StrokeKey, StrokeLayer, StrokePoint,
+    VectorImageData,
+};

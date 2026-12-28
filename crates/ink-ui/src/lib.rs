@@ -17,7 +17,7 @@ use i18n::I18n;
 use ink_core::{
     BrushPreset, Color, Document, DocumentLayout, LayoutKind, PageFormat, PageOrientation,
     PaperConfig, PdfDocumentState, PdfProvider, ShapeKind, StorageError, Stroke, StrokeKey,
-    StrokePoint, import_rnote_bytes, load_inkbook, save_inkbook,
+    StrokePoint, export_rnote_bytes, import_rnote_bytes, load_inkbook, save_inkbook,
 };
 use input::{
     ActiveTool, PointerSource, RoutedAction, ShapeToolMode, StylusEnvelope, StylusEventQueue,
@@ -261,6 +261,8 @@ pub struct RnoteApp {
     pub pdf_doc: PdfDocumentState,
     /// GPU texture cache for visible PDF pages.
     pub pdf_cache: PdfTextureCache,
+    /// GPU texture cache for embedded bitmap & vector image strokes.
+    image_cache: std::collections::HashMap<StrokeKey, egui::TextureHandle>,
     /// World-space mesh cache for committed strokes.
     mesh_cache: StrokeMeshCache,
     /// Stroke currently being drawn (not yet committed to [`Document`]).
@@ -365,6 +367,7 @@ impl RnoteApp {
             pdf_provider: None,
             pdf_doc: PdfDocumentState::default(),
             pdf_cache: PdfTextureCache::default(),
+            image_cache: std::collections::HashMap::new(),
             mesh_cache: StrokeMeshCache::default(),
             active_stroke: None,
             active_shape_start: None,
@@ -555,6 +558,7 @@ impl RnoteApp {
         self.pdf_provider = None;
         self.pdf_doc = PdfDocumentState::default();
         self.pdf_cache = PdfTextureCache::default();
+        self.image_cache.clear();
         self.mesh_cache = StrokeMeshCache::default();
         self.return_to_origin();
     }
@@ -580,6 +584,7 @@ impl RnoteApp {
         }
         self.mesh_cache = StrokeMeshCache::default();
         self.pdf_cache = PdfTextureCache::default();
+        self.image_cache.clear();
         true
     }
 
@@ -594,6 +599,7 @@ impl RnoteApp {
         self.swap_active_tab_storage(self.active_tab);
         self.mesh_cache = StrokeMeshCache::default();
         self.pdf_cache = PdfTextureCache::default();
+        self.image_cache.clear();
     }
 
     fn swap_active_tab_storage(&mut self, idx: usize) {
@@ -694,9 +700,25 @@ impl RnoteApp {
         std::mem::take(&mut self.pending_file_requests)
     }
 
-    /// Serializes the active document to `.inkbook` gzipped JSON bytes.
+    /// Serializes the active document to upstream-compatible `.rnote` (v0.15) bytes.
+    pub fn save_rnote_bytes(&self) -> Result<Vec<u8>, StorageError> {
+        export_rnote_bytes(&self.document)
+    }
+
+    /// Serializes the active document to legacy `.inkbook` gzipped JSON bytes.
     pub fn save_inkbook_bytes(&self) -> Result<Vec<u8>, StorageError> {
         save_inkbook(&self.document)
+    }
+
+    fn find_tab_by_path(&self, path: &std::path::Path) -> Option<usize> {
+        if self.active_file_path.as_deref() == Some(path) {
+            return Some(self.active_tab);
+        }
+        self.extra_tabs
+            .iter()
+            .enumerate()
+            .find(|(idx, slot)| *idx != self.active_tab && slot.file_path.as_deref() == Some(path))
+            .map(|(idx, _)| idx)
     }
 
     /// Loads an `.inkbook` or `.rnote` byte slice into the active tab.
@@ -712,6 +734,7 @@ impl RnoteApp {
         } else {
             load_inkbook(bytes)?
         };
+        self.commit_active_text();
         self.document = doc;
         self.active_title = title.into();
         self.active_subtitle = path
@@ -719,6 +742,90 @@ impl RnoteApp {
             .map_or_else(|| "Imported".to_owned(), |p| p.display().to_string());
         self.active_file_path = path;
         self.selected_strokes.clear();
+        self.lasso_polygon.clear();
+        self.active_stroke = None;
+        self.active_shape_start = None;
+        self.pdf_provider = None;
+        self.pdf_doc = PdfDocumentState::default();
+        self.pdf_cache = PdfTextureCache::default();
+        self.image_cache.clear();
+        self.mesh_cache = StrokeMeshCache::default();
+        self.return_to_origin();
+        Ok(())
+    }
+
+    /// Opens an `.rnote` or `.inkbook` byte slice in a new tab while keeping all other open tabs intact.
+    ///
+    /// If a tab already has the same `path` open, switches to that tab and reloads cleanly.
+    pub fn open_document_in_new_tab(
+        &mut self,
+        title: impl Into<String>,
+        path: Option<PathBuf>,
+        ext: &str,
+        bytes: &[u8],
+    ) -> Result<(), StorageError> {
+        let doc = if ext.eq_ignore_ascii_case("rnote") {
+            import_rnote_bytes(bytes)?
+        } else {
+            load_inkbook(bytes)?
+        };
+        if let Some(ref p) = path
+            && let Some(existing) = self.find_tab_by_path(p)
+        {
+            self.switch_tab(existing);
+        } else {
+            self.add_new_tab();
+        }
+        self.document = doc;
+        self.active_title = title.into();
+        self.active_subtitle = path
+            .as_ref()
+            .map_or_else(|| "Imported".to_owned(), |p| p.display().to_string());
+        self.active_file_path = path;
+        self.selected_strokes.clear();
+        self.lasso_polygon.clear();
+        self.active_stroke = None;
+        self.active_shape_start = None;
+        self.pdf_provider = None;
+        self.pdf_doc = PdfDocumentState::default();
+        self.pdf_cache = PdfTextureCache::default();
+        self.image_cache.clear();
+        self.mesh_cache = StrokeMeshCache::default();
+        self.return_to_origin();
+        Ok(())
+    }
+
+    /// Opens a PDF document in a new tab while keeping all other open tabs intact.
+    pub fn open_pdf_in_new_tab(
+        &mut self,
+        title: impl Into<String>,
+        path: Option<PathBuf>,
+        provider: Arc<dyn PdfProvider>,
+    ) -> Result<(), ink_core::PdfError> {
+        let layout_state = PdfDocumentState::from_provider(provider.as_ref(), 24.0)?;
+        if let Some(ref p) = path
+            && let Some(existing) = self.find_tab_by_path(p)
+        {
+            self.switch_tab(existing);
+        } else {
+            self.add_new_tab();
+        }
+        let mut doc = Document::new();
+        doc.paper = self.default_paper.clone();
+        self.document = doc;
+        self.active_title = title.into();
+        self.active_subtitle = path
+            .as_ref()
+            .map_or_else(|| "PDF Textbook".to_owned(), |p| p.display().to_string());
+        self.active_file_path = path;
+        self.selected_strokes.clear();
+        self.lasso_polygon.clear();
+        self.active_stroke = None;
+        self.active_shape_start = None;
+        self.pdf_doc = layout_state;
+        self.pdf_provider = Some(provider);
+        self.pdf_cache = PdfTextureCache::default();
+        self.image_cache.clear();
         self.mesh_cache = StrokeMeshCache::default();
         self.return_to_origin();
         Ok(())
@@ -868,7 +975,7 @@ impl RnoteApp {
                 self.draw_pdf_pages(ctx, &painter, rect);
                 self.drain_stylus_and_touch_events(ctx, rect);
                 self.handle_canvas_pointer(ui, &response);
-                self.draw_strokes(&painter, rect);
+                self.draw_strokes(ctx, &painter, rect);
                 self.draw_overlays(&painter, ctx.input(|i| i.time));
             });
 
@@ -1606,13 +1713,76 @@ impl RnoteApp {
         }
     }
 
-    fn draw_strokes(&mut self, painter: &egui::Painter, screen_rect: egui::Rect) {
+    fn draw_strokes(
+        &mut self,
+        ctx: &egui::Context,
+        painter: &egui::Painter,
+        screen_rect: egui::Rect,
+    ) {
         let viewport = self.transform.visible_world_rect(screen_rect);
         let doc = &self.document;
         self.mesh_cache
             .retain_keys(|k| doc.get_stroke(*k).is_some());
+        self.image_cache.retain(|k, _| doc.get_stroke(*k).is_some());
 
         for (key, stroke) in doc.visible_strokes(viewport) {
+            if let Some(bmp) = &stroke.bitmap_image {
+                let tex = self.image_cache.entry(key).or_insert_with(|| {
+                    let pixels: Vec<egui::Color32> = bmp
+                        .rgba_premul
+                        .chunks_exact(4)
+                        .map(|c| egui::Color32::from_rgba_premultiplied(c[0], c[1], c[2], c[3]))
+                        .collect();
+                    let img = egui::ColorImage {
+                        size: [bmp.pixel_width as usize, bmp.pixel_height as usize],
+                        pixels,
+                    };
+                    ctx.load_texture(
+                        format!("rnote_bmp_{key:?}"),
+                        img,
+                        egui::TextureOptions::LINEAR,
+                    )
+                });
+                let sr = self.transform.world_rect_to_screen(bmp.rect);
+                painter.image(
+                    tex.id(),
+                    sr,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+                continue;
+            }
+            if let Some(vec_img) = &stroke.vector_image {
+                let tex = if let Some(existing) = self.image_cache.get(&key) {
+                    Some(existing.clone())
+                } else {
+                    match egui_extras::image::load_svg_bytes(vec_img.svg_data.as_bytes()) {
+                        Ok(color_img) => {
+                            let handle = ctx.load_texture(
+                                format!("rnote_svg_{key:?}"),
+                                color_img,
+                                egui::TextureOptions::LINEAR,
+                            );
+                            self.image_cache.insert(key, handle.clone());
+                            Some(handle)
+                        }
+                        Err(err) => {
+                            tracing::warn!(?key, "failed to rasterize SVG vector image: {err}");
+                            None
+                        }
+                    }
+                };
+                if let Some(tex) = tex {
+                    let sr = self.transform.world_rect_to_screen(vec_img.rect);
+                    painter.image(
+                        tex.id(),
+                        sr,
+                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                        egui::Color32::WHITE,
+                    );
+                }
+                continue;
+            }
             if let Some(text) = &stroke.text {
                 if let Some(pt) = stroke.points.first() {
                     let spos = self.transform.world_to_screen(pt.pos);
@@ -2501,5 +2671,74 @@ mod tests {
             strokes[0].1.shape,
             Some(ShapeKind::CoordSystem2D { .. })
         ));
+    }
+
+    #[test]
+    fn opening_rnote_document_preserves_existing_tabs_and_renders_bitmap_image() {
+        let mut app = RnoteApp::new();
+        app.active_title = "First Note".to_owned();
+        app.document.add_stroke(Stroke::new(
+            vec![
+                StrokePoint::new(10.0, 10.0, 0.5, 0.0),
+                StrokePoint::new(40.0, 20.0, 0.8, 0.02),
+            ],
+            Color::BLUE,
+            3.0,
+            BrushPreset::FountainPen,
+        ));
+        app.add_new_tab();
+        app.active_title = "Second Note".to_owned();
+        app.document.add_stroke(Stroke::new(
+            vec![
+                StrokePoint::new(25.0, 25.0, 0.6, 0.0),
+                StrokePoint::new(80.0, 40.0, 0.9, 0.02),
+            ],
+            Color::RED,
+            4.0,
+            BrushPreset::Fineliner,
+        ));
+        assert_eq!(app.tab_count(), 2);
+
+        let fixture = include_bytes!("../../../tests/Documento nuevo.rnote");
+        app.open_document_in_new_tab(
+            "Documento nuevo",
+            Some(PathBuf::from("/tmp/Documento nuevo.rnote")),
+            "rnote",
+            fixture,
+        )
+        .expect("Documento nuevo opens in new tab");
+
+        assert_eq!(app.tab_count(), 3);
+        assert_eq!(app.active_tab_index(), 2);
+        assert_eq!(app.active_title, "Documento nuevo");
+        assert_eq!(app.document.stroke_count(), 85);
+
+        // Switching back preserves earlier tabs and their strokes completely intact.
+        app.switch_tab(0);
+        assert_eq!(app.active_title, "First Note");
+        assert_eq!(app.document.stroke_count(), 1);
+        app.switch_tab(1);
+        assert_eq!(app.active_title, "Second Note");
+        assert_eq!(app.document.stroke_count(), 1);
+
+        // Re-opening an already-open path switches to that tab instead of duplicating.
+        app.open_document_in_new_tab(
+            "Documento nuevo",
+            Some(PathBuf::from("/tmp/Documento nuevo.rnote")),
+            "rnote",
+            fixture,
+        )
+        .expect("re-opening switches to existing tab");
+        assert_eq!(app.tab_count(), 3);
+        assert_eq!(app.active_tab_index(), 2);
+
+        // Running UI uploads bitmap image GPU texture without panic.
+        let mut harness = Harness::builder()
+            .with_size(egui::vec2(1024.0, 680.0))
+            .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        harness.state_mut().transform.zoom = 0.65;
+        harness.state_mut().transform.offset = egui::vec2(120.0, 40.0);
+        harness.run();
+        assert!(!harness.state().image_cache.is_empty());
     }
 }

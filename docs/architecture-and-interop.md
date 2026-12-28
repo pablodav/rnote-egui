@@ -22,8 +22,8 @@
             +-----------------------------------------------------------+
             | crates/ink-core (100% Pure Rust, zero GUI/OS crates)      |
             | Document, PaperConfig, DocumentLayout, PageFormat, Stroke |
-            | ShapeKind, BrushPreset, rstar SpatialIndex, Undo/Redo,    |
-            | .inkbook + .rnote importer, PdfProvider (+ hayro-pdf)     |
+            | ShapeKind, BrushPreset, Images/SVG, rstar SpatialIndex,   |
+            | Undo/Redo, native .rnote R/W + .inkbook, PdfProvider      |
             +-----------------------------------------------------------+
 ```
 
@@ -33,11 +33,11 @@
 
 ---
 
-## 2. Document Formats: `.rnote` & `.inkbook`
+## 2. Document Formats: `.rnote` (Default) & `.inkbook` (Legacy)
 
-| Feature | `.rnote` (Upstream Interop) | `.inkbook` (Native Open Format) |
+| Feature | `.rnote` (Primary Save & Open Format) | `.inkbook` (Legacy Compatibility Format) |
 | :--- | :--- | :--- |
-| **Container** | Gzip-compressed JSON snapshot (tested up to v0.15) | Semver-checked ZIP archive (`manifest.json` + JSON payload) |
-| **Strokes & Pens** | Imports `BrushStroke` (`smooth`, `textured`, `shaper`, highlighter) and color/width metadata | Full round-trip for `FountainPen`, `Fineliner`, `Highlighter`, `Textured`, `ShapeKind` (including `fill_color`), and Typewriter text blocks |
-| **Layouts & Paper** | Imports `engine_snapshot.document.config.layout` (`SemiInfinite`, `ContinuousVertical`, `FixedSize`, `Infinite`), `format`, `background`, `pattern`, and spacing | Preserves `PaperConfig` (`layout`, `page_format`, `orientation`, `show_format_borders`, `format_border_color`, `background`, `grid_style`, `grid_spacing`, `grid_color`) |
-| **Compatibility** | Non-destructive import — test fixture `crates/ink-core/tests/fixtures/v0-15-0-test.rnote` runs in CI | Forward-compatible `semver::Version` header validation (`StorageError::UnsupportedVersion`) |
+| **Container** | Gzip-compressed JSON `engine_snapshot` (reads v0.14+/v0.15+, writes v0.15.0) | Gzip-compressed JSON (`version` + `document`) |
+| **Strokes, Images & Text** | Reads and writes `BrushStroke` (`smooth`, `textured`, highlighter), `ShapeStroke`, `TextStroke`, `BitmapImage` (base64 premultiplied RGBA), and `VectorImage` (SVG) | Full read/open backwards compatibility for older `Inkbook` notebooks |
+| **Layouts & Paper** | Preserves `engine_snapshot.document.config.layout` (`SemiInfinite`, `ContinuousVertical`, `FixedSize`, `Infinite`), `format`, `border_color`, `background`, `pattern`, `pattern_color`, and spacing | Preserves `PaperConfig` (`layout`, `page_format`, `orientation`, `show_format_borders`, `format_border_color`, `background`, `grid_style`, `grid_spacing`, `grid_color`) |
+| **Compatibility** | Default format for **Save** & **Save As…** — tested with both `tests/fixtures/v0-15-0-test.rnote` and `tests/Documento nuevo.rnote` | Forward-compatible `semver::Version` header validation (`StorageError::UnsupportedVersion`) |

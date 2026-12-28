@@ -14,6 +14,7 @@ default = []
 hayro-pdf = ["dep:hayro"]
 
 [dependencies]
+base64 = { workspace = true }
 flate2 = { workspace = true }
 hayro = { workspace = true, optional = true }
 ijson = { workspace = true }

@@ -1,7 +1,8 @@
 //! Stroke primitives, geometric shapes, pressure smoothing, hit-testing, and bounds.
 
+use base64::Engine as _;
 use kurbo::{Point, Rect, Vec2};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use slotmap::new_key_type;
 
 new_key_type! {
@@ -88,11 +89,59 @@ pub enum BrushPreset {
 /// Logical Z-ordering layer for a stroke.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 pub enum StrokeLayer {
+    /// Embedded bitmap or vector image layer rendered below user ink.
+    Image,
     /// Highlighter ink drawn below standard user ink.
     Highlighter,
     /// Standard user handwriting/drawing layer.
     #[default]
     UserInk,
+}
+
+mod serde_bytes_base64 {
+    use super::*;
+
+    pub fn serialize<S>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&base64::engine::general_purpose::STANDARD.encode(bytes))
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<u8>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let encoded = String::deserialize(deserializer)?;
+        base64::engine::general_purpose::STANDARD
+            .decode(encoded.as_bytes())
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+/// Embedded raster image payload stored in world coordinates (premultiplied RGBA8).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BitmapImageData {
+    /// Width of the decoded bitmap in pixels.
+    pub pixel_width: u32,
+    /// Height of the decoded bitmap in pixels.
+    pub pixel_height: u32,
+    /// Premultiplied RGBA8 pixel buffer (`pixel_width * pixel_height * 4` bytes).
+    #[serde(with = "serde_bytes_base64")]
+    pub rgba_premul: Vec<u8>,
+    /// Target world-space bounding rectangle.
+    pub rect: Rect,
+}
+
+/// Embedded vector SVG image payload stored in world coordinates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct VectorImageData {
+    /// Raw UTF-8 SVG document bytes/markup.
+    pub svg_data: String,
+    /// Intrinsic SVG canvas size `(width, height)`.
+    pub intrinsic_size: (f64, f64),
+    /// Target world-space bounding rectangle.
+    pub rect: Rect,
 }
 
 /// Parametric geometric shape primitive (Rnote Shaper tool).
@@ -291,6 +340,12 @@ pub struct Stroke {
     /// Optional typewriter text block (anchor stored in `points[0]`, font size in `base_width`).
     #[serde(default)]
     pub text: Option<String>,
+    /// Optional embedded raster bitmap image (rendered on [`StrokeLayer::Image`]).
+    #[serde(default)]
+    pub bitmap_image: Option<BitmapImageData>,
+    /// Optional embedded vector SVG image (rendered on [`StrokeLayer::Image`]).
+    #[serde(default)]
+    pub vector_image: Option<VectorImageData>,
     /// Stroke color.
     pub color: Color,
     /// Base stroke width in world units.
@@ -323,6 +378,8 @@ impl Stroke {
             shape: None,
             fill_color: None,
             text: None,
+            bitmap_image: None,
+            vector_image: None,
             color,
             base_width: base_width.max(0.25),
             preset,
@@ -352,6 +409,8 @@ impl Stroke {
             shape: Some(shape),
             fill_color,
             text: None,
+            bitmap_image: None,
+            vector_image: None,
             color,
             base_width: base_width.max(0.25),
             preset: BrushPreset::Fineliner,
@@ -370,6 +429,8 @@ impl Stroke {
             shape: None,
             fill_color: None,
             text: Some(text),
+            bitmap_image: None,
+            vector_image: None,
             color,
             base_width: font_size.clamp(8.0, 144.0),
             preset: BrushPreset::Fineliner,
@@ -378,6 +439,44 @@ impl Stroke {
         };
         stroke.recompute_bounds();
         stroke
+    }
+
+    /// Creates a new raster bitmap image item on [`StrokeLayer::Image`].
+    #[must_use]
+    pub fn new_bitmap_image(image: BitmapImageData) -> Self {
+        let bounds = image.rect;
+        Self {
+            points: Vec::new(),
+            shape: None,
+            fill_color: None,
+            text: None,
+            bitmap_image: Some(image),
+            vector_image: None,
+            color: Color::BLACK,
+            base_width: 1.0,
+            preset: BrushPreset::Fineliner,
+            layer: StrokeLayer::Image,
+            bounds,
+        }
+    }
+
+    /// Creates a new vector SVG image item on [`StrokeLayer::Image`].
+    #[must_use]
+    pub fn new_vector_image(image: VectorImageData) -> Self {
+        let bounds = image.rect;
+        Self {
+            points: Vec::new(),
+            shape: None,
+            fill_color: None,
+            text: None,
+            bitmap_image: None,
+            vector_image: Some(image),
+            color: Color::BLACK,
+            base_width: 1.0,
+            preset: BrushPreset::Fineliner,
+            layer: StrokeLayer::Image,
+            bounds,
+        }
     }
 
     /// Appends a point to the stroke and expands its bounding box incrementally.
@@ -469,11 +568,25 @@ impl Stroke {
         if let Some(shape) = &mut self.shape {
             shape.translate(dx, dy);
         }
+        if let Some(img) = &mut self.bitmap_image {
+            img.rect = img.rect + Vec2::new(dx, dy);
+        }
+        if let Some(img) = &mut self.vector_image {
+            img.rect = img.rect + Vec2::new(dx, dy);
+        }
         self.bounds = self.bounds + Vec2::new(dx, dy);
     }
 
     /// Recomputes the bounding box from scratch.
     pub fn recompute_bounds(&mut self) {
+        if let Some(img) = &self.bitmap_image {
+            self.bounds = img.rect;
+            return;
+        }
+        if let Some(img) = &self.vector_image {
+            self.bounds = img.rect;
+            return;
+        }
         if let Some(text) = &self.text {
             let anchor = self.points.first().map_or(Point::ZERO, |p| p.pos);
             let font_sz = f64::from(self.base_width.clamp(8.0, 144.0));
@@ -516,6 +629,9 @@ impl Stroke {
     /// Checks whether any segment or point of the stroke intersects a circular eraser cursor.
     #[must_use]
     pub fn intersects_circle(&self, center: Point, radius: f64) -> bool {
+        if self.bitmap_image.is_some() || self.vector_image.is_some() {
+            return false;
+        }
         if self.text.is_some() {
             return self.bounds.inflate(radius, radius).contains(center);
         }
@@ -540,6 +656,9 @@ impl Stroke {
     /// Parametric shapes and typewriter text return empty if hit (deleted whole).
     #[must_use]
     pub fn split_by_eraser(&self, center: Point, radius: f64) -> Vec<Self> {
+        if self.bitmap_image.is_some() || self.vector_image.is_some() {
+            return vec![self.clone()];
+        }
         if self.shape.is_some() || self.text.is_some() {
             return if self.intersects_circle(center, radius) {
                 Vec::new()
@@ -583,7 +702,7 @@ impl Stroke {
         if polygon.len() < 3 {
             return false;
         }
-        if self.text.is_some() {
+        if self.text.is_some() || self.bitmap_image.is_some() || self.vector_image.is_some() {
             let corners = [
                 Point::new(self.bounds.x0, self.bounds.y0),
                 Point::new(self.bounds.x1, self.bounds.y0),

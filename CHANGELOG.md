@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Full `.rnote` Image, Text & Export Interoperability (`ink-core`, `ink-ui`):**
+  - Added `BitmapImageData`, `VectorImageData`, and `StrokeLayer::Image` in `ink-core`, plus base64 RGBA/BGRA decoding (`base64`) and 6-/9-element affine transform parsing so upstream Rnote `v0.14+` / `v0.15+` `.rnote` files (including `tests/Documento nuevo.rnote` and `tests/fixtures/v0-15-0-test.rnote`) import and render embedded bitmap images, vector SVG images, `textstroke` blocks, `pattern_color`, `border_color`, and chronological draw ordering/layers cleanly.
+  - Added `RnoteApp::image_cache` (`egui::TextureHandle` caching for `Color32::from_rgba_premultiplied` bitmaps and `egui_extras::image::load_svg_bytes` SVGs).
+  - Implemented `export_rnote_bytes` (`ink-core`) and `RnoteApp::save_rnote_bytes` (`ink-ui`) to write upstream-compatible `.rnote` (`0.15.0`) notebooks directly.
+
+### Changed
+- **Native `.rnote` Primary Save Format (`apps/desktop`):** Switched **Save** (in-place when editing `.rnote` or `.inkbook`) and **Save As…** to default to `.rnote` (`<title>.rnote` + `"Rnote Notebooks"` filter), while preserving legacy `.inkbook` read/open backwards compatibility.
+
+### Fixed
+- **Multi-Tab Document & PDF Opening (`ink-ui`, `apps/desktop`):** Added `RnoteApp::open_document_in_new_tab` and `RnoteApp::open_pdf_in_new_tab` so opening a `.rnote`, `.inkbook`, or `.pdf` file via the App Menu, Workspace sidebar, or Import PDF opens a new tab (or switches if that path is already open) while keeping all existing open tabs and documents intact.
+
+### Added
 - **Coordinate System & Grid Shapes (`ink-core`, `ink-ui`):**
   - Added 4 upstream Rnote Shaper shapes to `ShapeKind`, `ShapeToolMode`, and the Shaper sidebar: `CoordSystem2D` (2D four-quadrant X-Y cross), `QuadrantCoordSystem2D` (1st-quadrant 2D L-axes), `CoordSystem3D` (3D X-Y-Z axes), and `Grid` (uniform table grid).
   - Replaced single-polyline shape assumptions with `ShapeKind::to_polylines()` so multi-axis shapes tessellate cleanly via disjoint `lyon` subpaths without diagonal bridging artifacts and hit-test / lasso-enclose without phantom diagonals.

@@ -59,8 +59,8 @@ impl DesktopShell {
             FileDialogRequest::OpenDocument => {
                 match self.run_open_file_dialog(
                     frame,
-                    "Notebooks & PDFs",
-                    &["inkbook", "rnote", "pdf"],
+                    "Rnote Notebooks & PDFs",
+                    &["rnote", "pdf", "inkbook"],
                 ) {
                     Ok(Some(path)) => open_path(&mut self.app, &path),
                     Ok(None) => {}
@@ -87,7 +87,10 @@ impl DesktopShell {
             }
             FileDialogRequest::SaveDocument => {
                 if let Some(path) = self.app.active_file_path.clone()
-                    && path.extension().and_then(|e| e.to_str()) == Some("inkbook")
+                    && matches!(
+                        path.extension().and_then(|e| e.to_str()),
+                        Some("rnote" | "inkbook")
+                    )
                 {
                     save_to_path(&mut self.app, &path);
                 } else {
@@ -102,9 +105,9 @@ impl DesktopShell {
 
     fn prompt_save_as(&mut self, frame: &eframe::Frame) {
         let default_name = sanitize_default_filename(&self.app.active_title);
-        match self.run_save_file_dialog(frame, &default_name, "Inkbook", &["inkbook"]) {
+        match self.run_save_file_dialog(frame, &default_name, "Rnote Notebooks", &["rnote"]) {
             Ok(Some(path)) => {
-                let final_path = ensure_inkbook_extension(path);
+                let final_path = ensure_rnote_extension(path);
                 save_to_path(&mut self.app, &final_path);
             }
             Ok(None) => {}
@@ -218,16 +221,17 @@ fn sanitize_default_filename(title: &str) -> String {
     } else {
         trimmed
     };
-    if base.ends_with(".inkbook") {
+    if base.ends_with(".rnote") {
         base.to_owned()
     } else {
-        format!("{base}.inkbook")
+        let stem = base.strip_suffix(".inkbook").unwrap_or(base);
+        format!("{stem}.rnote")
     }
 }
 
-fn ensure_inkbook_extension(mut path: PathBuf) -> PathBuf {
+fn ensure_rnote_extension(mut path: PathBuf) -> PathBuf {
     if path.extension().is_none() {
-        path.set_extension("inkbook");
+        path.set_extension("rnote");
     }
     path
 }
@@ -238,10 +242,7 @@ fn open_path(app: &mut RnoteApp, path: &std::path::Path) {
         .and_then(|s| s.to_str())
         .unwrap_or("Document")
         .to_owned();
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("inkbook");
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("rnote");
     if ext.eq_ignore_ascii_case("pdf") {
         import_pdf_path(app, path);
         return;
@@ -249,7 +250,7 @@ fn open_path(app: &mut RnoteApp, path: &std::path::Path) {
     match std::fs::read(path) {
         Ok(bytes) => {
             if let Err(err) =
-                app.load_document_from_bytes(title, Some(path.to_path_buf()), ext, &bytes)
+                app.open_document_in_new_tab(title, Some(path.to_path_buf()), ext, &bytes)
             {
                 app.status_message = Some(format!("Failed to open file: {err}"));
             } else {
@@ -271,14 +272,11 @@ fn import_pdf_path(app: &mut RnoteApp, path: &std::path::Path) {
     let res = (|| -> anyhow::Result<()> {
         let bytes = std::fs::read(path)?;
         let provider = Arc::new(HayroPdfProvider::from_bytes(bytes)?);
-        app.set_pdf_provider(provider)?;
+        app.open_pdf_in_new_tab(title, Some(path.to_path_buf()), provider)?;
         Ok(())
     })();
     match res {
         Ok(()) => {
-            app.active_title = title;
-            app.active_subtitle = path.display().to_string();
-            app.return_to_origin();
             app.status_message = Some(format!("Imported PDF {}", path.display()));
         }
         Err(err) => {
@@ -288,7 +286,16 @@ fn import_pdf_path(app: &mut RnoteApp, path: &std::path::Path) {
 }
 
 fn save_to_path(app: &mut RnoteApp, path: &std::path::Path) {
-    match app.save_inkbook_bytes() {
+    let is_legacy_inkbook = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("inkbook"));
+    let serialized = if is_legacy_inkbook {
+        app.save_inkbook_bytes()
+    } else {
+        app.save_rnote_bytes()
+    };
+    match serialized {
         Ok(bytes) => {
             if let Err(err) = std::fs::write(path, bytes) {
                 app.status_message = Some(format!("Save write error: {err}"));
@@ -636,7 +643,7 @@ fn main() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ink_core::{BrushPreset, Color, Stroke, StrokePoint};
+    use ink_core::{BrushPreset, Color, Stroke, StrokeLayer, StrokePoint};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     struct TempDirGuard(PathBuf);
@@ -662,29 +669,28 @@ mod tests {
     fn sanitize_default_filename_and_extension_work() {
         assert_eq!(
             sanitize_default_filename("Math / Notes: 1"),
-            "Math - Notes- 1.inkbook"
+            "Math - Notes- 1.rnote"
         );
-        assert_eq!(sanitize_default_filename("   ...  "), "document.inkbook");
+        assert_eq!(sanitize_default_filename("   ...  "), "document.rnote");
+        assert_eq!(sanitize_default_filename("lecture.rnote"), "lecture.rnote");
+        assert_eq!(sanitize_default_filename("legacy.inkbook"), "legacy.rnote");
         assert_eq!(
-            sanitize_default_filename("lecture.inkbook"),
-            "lecture.inkbook"
-        );
-        assert_eq!(
-            ensure_inkbook_extension(PathBuf::from("/tmp/notes")),
-            PathBuf::from("/tmp/notes.inkbook")
+            ensure_rnote_extension(PathBuf::from("/tmp/notes")),
+            PathBuf::from("/tmp/notes.rnote")
         );
         assert_eq!(
-            ensure_inkbook_extension(PathBuf::from("/tmp/notes.inkbook")),
-            PathBuf::from("/tmp/notes.inkbook")
+            ensure_rnote_extension(PathBuf::from("/tmp/notes.rnote")),
+            PathBuf::from("/tmp/notes.rnote")
         );
     }
 
     #[test]
-    fn save_and_reopen_inkbook_file_round_trip() {
+    fn save_rnote_and_open_in_new_tab_preserves_existing_tabs() {
         let tmp = TempDirGuard::new("rnote-egui-save-open");
-        let target = ensure_inkbook_extension(tmp.0.join("geometry_notes"));
+        let target = ensure_rnote_extension(tmp.0.join("geometry_notes"));
 
         let mut app = RnoteApp::new();
+        app.active_title = "Existing Draft".to_owned();
         app.document.add_stroke(Stroke::new(
             vec![
                 StrokePoint::new(10.0, 20.0, 0.7, 0.0),
@@ -695,7 +701,7 @@ mod tests {
             BrushPreset::Fineliner,
         ));
         save_to_path(&mut app, &target);
-        assert!(target.exists(), "saved .inkbook file should exist on disk");
+        assert!(target.exists(), "saved .rnote file should exist on disk");
         assert_eq!(app.active_file_path.as_ref(), Some(&target));
         assert_eq!(app.active_title, "geometry_notes");
         assert!(
@@ -706,18 +712,32 @@ mod tests {
             app.status_message
         );
 
-        let mut reopened = RnoteApp::new();
-        open_path(&mut reopened, &target);
-        assert_eq!(reopened.document.stroke_count(), 1);
-        assert_eq!(reopened.active_file_path.as_ref(), Some(&target));
+        let fixture_path = tmp.0.join("Documento nuevo.rnote");
+        let fixture = include_bytes!("../../../tests/Documento nuevo.rnote");
+        std::fs::write(&fixture_path, fixture).expect("write Documento nuevo fixture");
+
+        // Opening another .rnote file must open a NEW tab and keep the saved tab intact.
+        open_path(&mut app, &fixture_path);
+        assert_eq!(app.tab_count(), 2);
+        assert_eq!(app.active_title, "Documento nuevo");
+        assert_eq!(app.document.stroke_count(), 85);
         assert!(
-            reopened
-                .status_message
+            app.document
+                .iter_strokes()
+                .any(|(_, s)| s.bitmap_image.is_some() && s.layer == StrokeLayer::Image),
+            "expected bitmap image stroke on Image layer"
+        );
+        assert!(
+            app.status_message
                 .as_deref()
                 .is_some_and(|m| m.starts_with("Opened ")),
             "expected Opened status, got {:?}",
-            reopened.status_message
+            app.status_message
         );
+
+        app.switch_tab(0);
+        assert_eq!(app.active_title, "geometry_notes");
+        assert_eq!(app.document.stroke_count(), 1);
     }
 
     #[test]
@@ -730,13 +750,14 @@ mod tests {
         let mut app = RnoteApp::new();
         open_path(&mut app, &rnote_path);
         assert!(app.document.stroke_count() >= 400);
+        assert_eq!(app.tab_count(), 2);
         assert!(
             app.status_message
                 .as_deref()
                 .is_some_and(|m| m.starts_with("Opened "))
         );
 
-        let missing = tmp.0.join("missing.inkbook");
+        let missing = tmp.0.join("missing.rnote");
         open_path(&mut app, &missing);
         assert!(
             app.status_message
@@ -744,9 +765,10 @@ mod tests {
                 .is_some_and(|m| m.starts_with("Read error: "))
         );
 
-        let corrupt = tmp.0.join("corrupt.inkbook");
-        std::fs::write(&corrupt, b"not-a-valid-inkbook").expect("write corrupt");
+        let corrupt = tmp.0.join("corrupt.rnote");
+        std::fs::write(&corrupt, b"not-a-valid-rnote").expect("write corrupt");
         open_path(&mut app, &corrupt);
+        assert_eq!(app.tab_count(), 2);
         assert!(
             app.status_message
                 .as_deref()
@@ -762,6 +784,7 @@ mod tests {
 
         let mut app = RnoteApp::new();
         import_pdf_path(&mut app, &bad_pdf);
+        assert_eq!(app.tab_count(), 1);
         assert!(
             app.status_message
                 .as_deref()
@@ -780,8 +803,8 @@ mod tests {
         let sum = rt.block_on(async { 2 + 2 });
         assert_eq!(sum, 4);
         assert_eq!(
-            format_kdialog_filter("Notebooks & PDFs", &["inkbook", "rnote", "pdf"]),
-            "Notebooks & PDFs (*.inkbook *.rnote *.pdf)"
+            format_kdialog_filter("Rnote Notebooks & PDFs", &["rnote", "pdf", "inkbook"]),
+            "Rnote Notebooks & PDFs (*.rnote *.pdf *.inkbook)"
         );
     }
 }

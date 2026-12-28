@@ -2101,6 +2101,7 @@ name = "ink-core"
 version = "0.1.0"
 dependencies = [
  "approx",
+ "base64",
  "flate2",
  "hayro",
  "ijson",

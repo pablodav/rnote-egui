@@ -32,6 +32,7 @@ ink-ui = { path = "crates/ink-ui" }
 
 anyhow = "1.0"
 approx = "0.5"
+base64 = "0.21"
 eframe = { version = "0.31", default-features = false, features = ["wgpu", "default_fonts", "accesskit", "wayland", "x11"] }
 egui = "0.31"
 egui_extras = { version = "0.31", features = ["svg"] }
