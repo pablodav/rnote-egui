@@ -17,9 +17,12 @@ fn screenshots_dir() -> PathBuf {
 }
 
 fn snapshot_options() -> SnapshotOptions {
+    // Golden PNG images in docs/screenshots/ are rendered with Linux Mesa Lavapipe.
+    // DX12 (Windows) and Metal (macOS) differ by a few subpixel AA boundary pixels (~2-12).
+    let threshold = if cfg!(target_os = "linux") { 1.2 } else { 24.0 };
     SnapshotOptions::new()
         .output_path(screenshots_dir())
-        .threshold(1.2)
+        .threshold(threshold)
 }
 
 fn sample_wave_stroke(
