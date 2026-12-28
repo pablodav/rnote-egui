@@ -1,8 +1,11 @@
 # `rnote-egui`
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+[![Latest Release](https://img.shields.io/github/v/release/pablodav/rnote-egui?label=Download%20Release)](https://github.com/pablodav/rnote-egui/releases/latest)
 
 An experimental, multi-platform infinite-canvas handwriting and PDF study notebook inspired by [**Rnote**](https://github.com/flxzt/rnote), built in **Rust + `egui`/`eframe` (`wgpu`)** for **Linux, macOS, Windows, iPadOS, and Android tablets**.
+
+> **Download Ready-to-Test Packages:** Grab installers and bundles for **Linux (`.flatpak` / `.tar.gz`), Windows (`.exe` / `.zip`), macOS (Universal `.dmg`), Android (`.apk`), and iPadOS (`.ipa`)** on the [**Latest GitHub Release**](https://github.com/pablodav/rnote-egui/releases/latest).
 
 > **Why this exists & Tribute to Original Rnote**
 >
@@ -38,6 +41,7 @@ just deny                 # Check licenses, advisories, and banned crates
 just check-packaging      # Validate .desktop, AppStream XML, Flatpak YAML, and mobile manifests
 just build                # Build desktop binary (target/debug/rnote-egui)
 just package-linux        # Package Linux release binary, .desktop, AppStream & icon tarball
+just package-flatpak      # Build single-file Linux Flatpak bundle (target/rnote-egui-linux-*.flatpak)
 just check-ios            # Cross-check aarch64-apple-ios compilation
 just check-android        # Cross-check aarch64-linux-android compilation
 just run                  # Launch desktop app (pass -- file.inkbook/.rnote/.pdf to open)
