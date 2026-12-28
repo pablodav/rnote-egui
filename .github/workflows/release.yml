@@ -31,15 +31,22 @@ jobs:
       - name: Build Linux tarball
         run: |
           cargo build --release -p desktop
-          mkdir -p dist/rnote-egui-linux/bin dist/rnote-egui-linux/share/applications \
-            dist/rnote-egui-linux/share/metainfo dist/rnote-egui-linux/share/mime/packages \
+          mkdir -p dist/rnote-egui-linux/bin \
+            dist/rnote-egui-linux/share/applications \
+            dist/rnote-egui-linux/share/metainfo \
+            dist/rnote-egui-linux/share/mime/packages \
             dist/rnote-egui-linux/share/icons/hicolor/scalable/apps
           cp target/release/rnote-egui dist/rnote-egui-linux/bin/
-          cp packaging/linux/net.flxzt.rnote_egui.desktop dist/rnote-egui-linux/share/applications/
-          cp packaging/linux/net.flxzt.rnote_egui.metainfo.xml dist/rnote-egui-linux/share/metainfo/
-          cp packaging/linux/net.flxzt.rnote_egui.mime.xml dist/rnote-egui-linux/share/mime/packages/
+          cp packaging/linux/net.flxzt.rnote_egui.desktop \
+            dist/rnote-egui-linux/share/applications/
+          cp packaging/linux/net.flxzt.rnote_egui.metainfo.xml \
+            dist/rnote-egui-linux/share/metainfo/
+          cp packaging/linux/net.flxzt.rnote_egui.mime.xml \
+            dist/rnote-egui-linux/share/mime/packages/
           cp packaging/icons/net.flxzt.rnote_egui.svg \
             dist/rnote-egui-linux/share/icons/hicolor/scalable/apps/
+          cp packaging/linux/install-user.sh dist/rnote-egui-linux/
+          chmod +x dist/rnote-egui-linux/install-user.sh
           cp LICENSE CREDITS.md dist/rnote-egui-linux/
           tar -C dist -czf rnote-egui-linux-x86_64.tar.gz rnote-egui-linux
 
@@ -57,16 +64,19 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build Windows portable ZIP
+      - name: Build Windows portable ZIP and Inno Setup installer
         shell: pwsh
         run: |
           cargo build --release -p desktop
           Compress-Archive -Path target\release\rnote-egui.exe, LICENSE, CREDITS.md `
             -DestinationPath rnote-egui-win64-portable.zip
-
-      - name: Build Inno Setup installer
-        shell: cmd
-        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $inno = "C:\Program Files (x86)\Inno Setup 6"
+            if (-not (Test-Path "$inno\ISCC.exe")) {
+              choco install innosetup -y --no-progress
+            }
+            $env:PATH += ";$inno"
+          }
           iscc packaging\windows\rnote-egui.iss
 
       - uses: actions/upload-artifact@v4
@@ -90,17 +100,20 @@ jobs:
       - name: Build macOS .app and .dmg
         run: ./packaging/macos/build-dmg.sh
 
-      - name: Build unsigned iPadOS Rust library & Xcode project
+      - name: Build unsigned iPadOS .ipa (for AltStore / SideStore / Sideloadly)
         run: |
           brew install xcodegen
           ./apps/ios/xcode-host/build-ios.sh iphoneos
+          rm -rf dist-ipa && mkdir -p dist-ipa/Payload
+          cp -R target/RnoteEgui-iphoneos.xcarchive/Products/Applications/*.app dist-ipa/Payload/
+          (cd dist-ipa && zip -r ../target/rnote-egui-ipados-unsigned.ipa Payload)
 
       - uses: actions/upload-artifact@v4
         with:
           name: rnote-egui-apple
           path: |
             target/rnote-egui-macos.dmg
-            target/RnoteEgui-iphoneos.xcarchive
+            target/rnote-egui-ipados-unsigned.ipa
 
   android-tablet:
     runs-on: ubuntu-24.04
@@ -114,6 +127,10 @@ jobs:
 
       - uses: android-actions/setup-android@v3
 
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -125,19 +142,21 @@ jobs:
           sdkmanager --install "ndk;27.2.12479018" "platforms;android-35" "build-tools;35.0.0"
           cargo install --locked cargo-ndk
 
-      - name: Build Android JNI .so (arm64-v8a)
+      - name: Build Android APK (arm64-v8a)
         env:
           ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.2.12479018
         run: |
           mkdir -p apps/android/android-host/src/main/jniLibs
           cargo ndk -t arm64-v8a -o apps/android/android-host/src/main/jniLibs build \
             -p rnote-egui-android --no-default-features --features game-activity --release
+          (cd apps/android/android-host && gradle assembleDebug)
+          cp apps/android/android-host/build/outputs/apk/debug/android-host-debug.apk \
+            rnote-egui-android-arm64.apk
 
-      - name: Upload Android JNI library artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: rnote-egui-android-arm64
-          path: apps/android/android-host/src/main/jniLibs/arm64-v8a/librnote_egui_android.so
+          path: rnote-egui-android-arm64.apk
 
   publish-github-release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -147,8 +166,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          merge-multiple: true
 
-      - uses: softprops/action-gh-release@v2
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          files: artifacts/**/*
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/*

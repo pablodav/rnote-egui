@@ -104,7 +104,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 ```
 
 - Uses [`apps/ios/xcode-host/project.yml`](../apps/ios/xcode-host/project.yml) + [`apps/ios/xcode-host/Info.plist`](../apps/ios/xcode-host/Info.plist) to generate `RnoteEgui.xcodeproj` linking `librnote_egui_ios.a` against `Metal`, `MetalKit`, `QuartzCore`, `PDFKit`, `PencilKit`, and `UniformTypeIdentifiers`.
-- Unsigned archives are produced cleanly at `target/RnoteEgui-iphoneos.xcarchive` for sideloading, TestFlight, or CI verification.
+- Unsigned archives are produced cleanly at `target/RnoteEgui-iphoneos.xcarchive` and packaged by release CI as `rnote-egui-ipados-unsigned.ipa` for sideloading (AltStore / SideStore / Sideloadly).
 - Pass `iphonesimulator` to build for Apple Silicon iPad Simulators.
 
 ---
@@ -119,10 +119,15 @@ rustup target add aarch64-linux-android
 ./apps/android/android-host/build-android.sh debug   # or 'release'
 ```
 
-This compiles `librnote_egui_android.so` (`arm64-v8a`) with `--no-default-features --features game-activity`, places it in `apps/android/android-host/src/main/jniLibs/arm64-v8a/`, and builds the APK via `GameActivity` + Vulkan `wgpu`.
+This compiles `librnote_egui_android.so` (`arm64-v8a`) with `--no-default-features --features game-activity`, places it in `apps/android/android-host/src/main/jniLibs/arm64-v8a/`, and builds the APK via `GameActivity` + Vulkan `wgpu` (`rnote-egui-android-arm64.apk` in GitHub Releases).
 
 ---
 
 ## 6. Automated GitHub Release Pipeline
 
-Tagging a release (`git tag v0.1.0 && git push --tags`) or triggering **Actions → Release → Run workflow** builds distributable Linux (tarball + Flatpak/XDG bundle validation), Windows (`.zip` + Inno Setup `.exe`), macOS (`.dmg`), iPadOS (`.xcarchive` / staticlib), and Android (`arm64-v8a` JNI/APK) artifacts cleanly.
+Tagging a release (`git tag v0.1.0 && git push --tags`) or triggering **Actions → Release Multi-Platform Packages → Run workflow** builds distributable end-user packages:
+- **Linux (`x86_64`):** `rnote-egui-linux-x86_64.tar.gz` (binary + XDG desktop/MIME/icons + `install-user.sh`)
+- **Windows (`x86_64`):** `rnote-egui-0.1.0-win64-setup.exe` (Inno Setup installer) + `rnote-egui-win64-portable.zip`
+- **macOS (`arm64`/`x86_64` runner):** `rnote-egui-macos.dmg`
+- **iPadOS:** `rnote-egui-ipados-unsigned.ipa`
+- **Android Tablet (`arm64-v8a`):** `rnote-egui-android-arm64.apk`

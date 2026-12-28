@@ -27,5 +27,6 @@ android {
 }
 
 dependencies {
+    implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.games:games-activity:3.0.5")
 }

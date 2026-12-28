@@ -20,6 +20,11 @@ cp packaging/macos/Info.plist "${APP_DIR}/Contents/Info.plist"
 cp LICENSE "${APP_DIR}/Contents/Resources/LICENSE"
 cp CREDITS.md "${APP_DIR}/Contents/Resources/CREDITS.md"
 
+if command -v codesign >/dev/null 2>&1; then
+  echo "==> Ad-hoc signing macOS bundle..."
+  codesign --force --deep --sign - "${APP_DIR}" || true
+fi
+
 if command -v hdiutil >/dev/null 2>&1; then
   echo "==> Creating DMG image at ${DMG_PATH}..."
   rm -f "${DMG_PATH}"

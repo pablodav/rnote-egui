@@ -4,6 +4,7 @@
 
     <application
         android:label="Rnote (egui)"
+        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
         android:hasCode="true">
         <activity
             android:name=".MainActivity"

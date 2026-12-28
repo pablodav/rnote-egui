@@ -66,6 +66,8 @@ package-linux: check-packaging
     cp packaging/linux/net.flxzt.rnote_egui.metainfo.xml target/rnote-egui-linux/share/metainfo/
     cp packaging/linux/net.flxzt.rnote_egui.mime.xml target/rnote-egui-linux/share/mime/packages/
     cp packaging/icons/net.flxzt.rnote_egui.svg target/rnote-egui-linux/share/icons/hicolor/scalable/apps/
+    cp packaging/linux/install-user.sh target/rnote-egui-linux/
+    chmod +x target/rnote-egui-linux/install-user.sh
     cp LICENSE CREDITS.md target/rnote-egui-linux/
     tar -C target -czf target/rnote-egui-linux-x86_64.tar.gz rnote-egui-linux
 

@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Ready-to-Install End-User Release Packaging (`.github/workflows/release.yml`, `packaging/`, `apps/android/`):**
+  - Updated `release.yml` to build and publish ready-to-install assets on `v*` tags: `rnote-egui-android-arm64.apk` (Android tablet debug-signed APK via Gradle 8.10.2 + `androidx.appcompat`), `rnote-egui-ipados-unsigned.ipa` (sideloadable iPadOS `.ipa`), `rnote-egui-macos.dmg` (ad-hoc signed), `rnote-egui-0.1.0-win64-setup.exe` + `rnote-egui-win64-portable.zip`, and `rnote-egui-linux-x86_64.tar.gz` (with `install-user.sh`).
 - **Upstream-Faithful Selector Tool Parity (`ink-core`, `ink-ui`):**
   - Replaced freehand-only `ActiveTool::Lasso` with `ActiveTool::Selector(SelectorMode)` supporting all 4 upstream Rnote selector modes: **Rectangle / Square** (`SelectorMode::Rectangle`, default), **Freehand Lasso Polygon** (`SelectorMode::Polygon`), **Click / Tap One by One** (`SelectorMode::Single`, plus click-to-select fallback in all modes), and **Intersecting Path** (`SelectorMode::IntersectingPath`).
   - Added 7 normalized white upstream Rnote SVG icons (`pen-selector-rectangle-symbolic`, `pen-selector-single-symbolic`, `pen-selector-intersectingpath-symbolic`, `selection-resize-lock-aspectratio-symbolic`, `selection-select-all-symbolic`, `selection-deselect-all-symbolic`, `selection-invert-color-symbolic` — normalized all selector/selection icons to `#ffffff` for crisp light/dark tinting) and Spanish translations.
