@@ -71,6 +71,10 @@ package-linux: check-packaging
     cp LICENSE CREDITS.md target/rnote-egui-linux/
     tar -C target -czf target/rnote-egui-linux-x86_64.tar.gz rnote-egui-linux
 
+# Build single-file offline Flatpak bundle
+package-flatpak: check-packaging
+    ./packaging/flatpak/build-flatpak.sh
+
 # Cross-check iPadOS staticlib compilation
 check-ios:
     cargo check -p rnote-egui-ios --target aarch64-apple-ios

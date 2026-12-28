@@ -55,6 +55,34 @@ jobs:
           name: rnote-egui-linux-x86_64
           path: rnote-egui-linux-x86_64.tar.gz
 
+  linux-flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Flatpak toolchain and Freedesktop 25.08 SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder desktop-file-utils appstream
+          flatpak remote-add --user --if-not-exists flathub \
+            https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub \
+            org.freedesktop.Platform//25.08 \
+            org.freedesktop.Sdk//25.08 \
+            org.freedesktop.Sdk.Extension.rust-stable//25.08
+
+      - name: Build single-file Flatpak bundle
+        run: ./packaging/flatpak/build-flatpak.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rnote-egui-linux-flatpak
+          path: target/rnote-egui-linux-*.flatpak
+
   windows-installer:
     runs-on: windows-latest
     steps:
@@ -160,7 +188,7 @@ jobs:
 
   publish-github-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux-tarball, windows-installer, macos-and-ipados, android-tablet]
+    needs: [linux-tarball, linux-flatpak, windows-installer, macos-and-ipados, android-tablet]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4

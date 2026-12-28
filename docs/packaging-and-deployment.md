@@ -30,19 +30,19 @@ Runs `desktop-file-validate`, `appstreamcli validate --no-net`, XML schema parsi
 
 ### Flatpak Single-File Bundle (`net.flxzt.rnote_egui`)
 
-Install the Freedesktop 24.08 SDK & Rust extension once:
+Install the Freedesktop 25.08 SDK & Rust extension once:
 
 ```bash
 flatpak install -y flathub \
-  org.freedesktop.Platform//24.08 \
-  org.freedesktop.Sdk//24.08 \
-  org.freedesktop.Sdk.Extension.rust-stable//24.08
+  org.freedesktop.Platform//25.08 \
+  org.freedesktop.Sdk//25.08 \
+  org.freedesktop.Sdk.Extension.rust-stable//25.08
 ```
 
 Then build the distributable `.flatpak` bundle cleanly offline using vendored crates:
 
 ```bash
-./packaging/flatpak/build-flatpak.sh
+just package-flatpak
 # Outputs: target/rnote-egui-linux-<arch>.flatpak
 ```
 
@@ -126,7 +126,7 @@ This compiles `librnote_egui_android.so` (`arm64-v8a`) with `--no-default-featur
 ## 6. Automated GitHub Release Pipeline
 
 Tagging a release (`git tag v0.1.0 && git push --tags`) or triggering **Actions → Release Multi-Platform Packages → Run workflow** builds distributable end-user packages:
-- **Linux (`x86_64`):** `rnote-egui-linux-x86_64.tar.gz` (binary + XDG desktop/MIME/icons + `install-user.sh`)
+- **Linux (`x86_64`):** `rnote-egui-linux-x86_64.flatpak` (single-file Flatpak bundle) + `rnote-egui-linux-x86_64.tar.gz` (binary + XDG desktop/MIME/icons + `install-user.sh`)
 - **Windows (`x86_64`):** `rnote-egui-0.1.0-win64-setup.exe` (Inno Setup installer) + `rnote-egui-win64-portable.zip`
 - **macOS (`arm64`/`x86_64` runner):** `rnote-egui-macos.dmg`
 - **iPadOS:** `rnote-egui-ipados-unsigned.ipa`
