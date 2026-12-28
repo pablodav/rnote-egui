@@ -1,11 +1,11 @@
 plugins {
-    id("com.android.application") version "8.7.0"
-    kotlin("android") version "2.0.21"
+    id("com.android.application") version "9.5.3"
 }
 
 android {
     namespace = "net.flxzt.rnote.egui"
     compileSdk = 35
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "net.flxzt.rnote.egui"
@@ -19,12 +19,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     sourceSets["main"].apply {
@@ -35,7 +31,13 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
+    }
+}
+
 dependencies {
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.games:games-activity:3.0.5")
+    implementation("androidx.appcompat:appcompat:1.8.0")
+    implementation("androidx.games:games-activity:4.4.2")
 }

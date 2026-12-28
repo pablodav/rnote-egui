@@ -300,6 +300,6 @@ pub fn icon_button(ui: &mut egui::Ui, icon: Icon, selected: bool, tooltip: &str)
         btn = btn.selected(true);
     }
     let resp = ui.add(btn);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tooltip));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tooltip));
     resp.on_hover_text(tooltip)
 }

@@ -943,18 +943,20 @@ impl RnoteApp {
         !overlay && self.last_canvas_rect.is_positive() && self.last_canvas_rect.contains(pos)
     }
 
-    /// Renders the Rnote-faithful UI and handles canvas input inside an [`egui::Context`].
-    pub fn ui(&mut self, ctx: &egui::Context) {
+    /// Renders the Rnote-faithful UI and handles canvas input inside an [`egui::Ui`].
+    pub fn ui(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
         if !self.loaders_installed {
-            egui_extras::install_image_loaders(ctx);
+            egui_extras::install_image_loaders(&ctx);
+            ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
             self.loaders_installed = true;
         }
-        theme::apply_theme(ctx, self.dark_mode);
-        self.handle_shortcuts(ctx);
+        theme::apply_theme(&ctx, self.dark_mode);
+        self.handle_shortcuts(&ctx);
 
-        let _header_bottom = toolbar::draw_headerbar(self, ctx);
-        let _tabs_bottom = toolbar::draw_tabs_bar(self, ctx);
-        toolbar::draw_left_sidebar(self, ctx);
+        let _header_bottom = toolbar::draw_headerbar(self, ui);
+        let _tabs_bottom = toolbar::draw_tabs_bar(self, ui);
+        toolbar::draw_left_sidebar(self, ui);
 
         let surround_bg = if !matches!(self.document.paper.layout, DocumentLayout::Infinite)
             || !self.pdf_doc.pages.is_empty()
@@ -968,10 +970,10 @@ impl RnoteApp {
             theme::to_egui_color(self.document.paper.background)
         };
 
-        let mut canvas_rect = ctx.screen_rect();
-        egui::CentralPanel::default()
+        let mut canvas_rect = ctx.content_rect();
+        egui::CentralPanel::no_frame()
             .frame(egui::Frame::NONE.fill(surround_bg))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let rect = ui.available_rect_before_wrap();
                 canvas_rect = rect;
                 self.last_canvas_rect = rect;
@@ -1002,25 +1004,25 @@ impl RnoteApp {
                 if self.show_origin_indicator && self.pdf_doc.pages.is_empty() {
                     draw_origin_indicator(&painter, &self.transform, &self.document.paper);
                 }
-                self.draw_pdf_pages(ctx, &painter, rect);
-                self.drain_stylus_and_touch_events(ctx, rect);
+                self.draw_pdf_pages(&ctx, &painter, rect);
+                self.drain_stylus_and_touch_events(&ctx, rect);
                 self.handle_canvas_pointer(ui, &response);
-                self.draw_strokes(ctx, &painter, rect);
+                self.draw_strokes(&ctx, &painter, rect);
                 self.draw_overlays(&painter, ctx.input(|i| i.time));
             });
 
-        self.draw_active_text_editor(ctx);
-        toolbar::draw_color_picker_pill(self, ctx, canvas_rect);
-        toolbar::draw_pen_options_sidebar(self, ctx, canvas_rect);
-        toolbar::draw_pen_picker_pill(self, ctx, canvas_rect);
+        self.draw_active_text_editor(&ctx);
+        toolbar::draw_color_picker_pill(self, &ctx, canvas_rect);
+        toolbar::draw_pen_options_sidebar(self, &ctx, canvas_rect);
+        toolbar::draw_pen_picker_pill(self, &ctx, canvas_rect);
         if let Some(msg) = self.status_message.clone() {
-            egui::Area::new(egui::Id::new("rnote_status_toast"))
+            egui::Area::new(egui::Id::unique("rnote_status_toast"))
                 .pivot(egui::Align2::LEFT_BOTTOM)
                 .fixed_pos(egui::pos2(
                     canvas_rect.min.x + 14.0,
                     canvas_rect.max.y - 14.0,
                 ))
-                .show(ctx, |ui| {
+                .show(&ctx, |ui| {
                     crate::theme::floating_pill_frame(ui.style(), self.dark_mode).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(egui::RichText::new(msg).size(11.5));
@@ -1249,7 +1251,7 @@ impl RnoteApp {
                 saw_touch,
                 i.multi_touch(),
                 i.zoom_delta(),
-                i.raw_scroll_delta.y,
+                i.smooth_scroll_delta.y,
                 i.pointer.hover_pos(),
                 i.pointer.middle_down(),
                 i.pointer.secondary_down(),
@@ -1917,7 +1919,7 @@ impl RnoteApp {
             .map(|(_, s, _)| s.clone())
             .unwrap_or_default();
 
-        egui::Area::new(egui::Id::new("rnote_typewriter_editor"))
+        egui::Area::new(egui::Id::unique("rnote_typewriter_editor"))
             .fixed_pos(screen_pos)
             .show(ctx, |ui| {
                 crate::theme::floating_pill_frame(ui.style(), self.dark_mode).show(ui, |ui| {
@@ -2023,13 +2025,15 @@ impl RnoteApp {
                 let tex = self.image_cache.entry(key).or_insert_with(|| {
                     let pixels: Vec<egui::Color32> = bmp
                         .rgba_premul
-                        .chunks_exact(4)
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
                         .map(|c| egui::Color32::from_rgba_premultiplied(c[0], c[1], c[2], c[3]))
                         .collect();
-                    let img = egui::ColorImage {
-                        size: [bmp.pixel_width as usize, bmp.pixel_height as usize],
+                    let img = egui::ColorImage::new(
+                        [bmp.pixel_width as usize, bmp.pixel_height as usize],
                         pixels,
-                    };
+                    );
                     ctx.load_texture(
                         format!("rnote_bmp_{key:?}"),
                         img,
@@ -2049,7 +2053,10 @@ impl RnoteApp {
                 let tex = if let Some(existing) = self.image_cache.get(&key) {
                     Some(existing.clone())
                 } else {
-                    match egui_extras::image::load_svg_bytes(vec_img.svg_data.as_bytes()) {
+                    match egui_extras::image::load_svg_bytes(
+                        vec_img.svg_data.as_bytes(),
+                        &Default::default(),
+                    ) {
                         Ok(color_img) => {
                             let handle = ctx.load_texture(
                                 format!("rnote_svg_{key:?}"),
@@ -2237,8 +2244,8 @@ fn build_shape(mode: ShapeToolMode, start: Point, end: Point) -> ShapeKind {
 }
 
 impl eframe::App for RnoteApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.ui(ctx);
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.ui(ui);
     }
 }
 
@@ -2250,9 +2257,9 @@ mod tests {
 
     #[test]
     fn toolbar_switches_tools_headlessly() {
-        let mut harness = Harness::new_state(
-            |ctx, app: &mut RnoteApp| {
-                app.ui(ctx);
+        let mut harness = Harness::new_ui_state(
+            |ui, app: &mut RnoteApp| {
+                app.ui(ui);
             },
             RnoteApp::new(),
         );
@@ -2293,7 +2300,8 @@ mod tests {
             BrushPreset::Fineliner,
         ));
 
-        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        let mut harness = Harness::new_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
+        harness.set_size(egui::vec2(1280.0, 900.0));
         harness.run();
         assert_eq!(harness.state().document.stroke_count(), 1);
 
@@ -2336,7 +2344,7 @@ mod tests {
     fn ios_stylus_samples_commit_stroke_headlessly() {
         let app = RnoteApp::new();
         let queue = app.ios_queue.clone();
-        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        let mut harness = Harness::new_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
 
         queue.push_stylus(StylusSample {
             phase: StylusPhase::Began,
@@ -2389,7 +2397,8 @@ mod tests {
         ));
 
         let saved_bytes = app.save_inkbook_bytes().expect("save serializes");
-        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        let mut harness = Harness::new_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
+        harness.set_size(egui::vec2(1280.0, 900.0));
         harness.run();
 
         // Switch to Typewriter & Tools pills
@@ -2462,7 +2471,7 @@ mod tests {
             3.0,
             BrushPreset::Fineliner,
         ));
-        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        let mut harness = Harness::new_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
         harness.set_size(egui::vec2(1280.0, 900.0));
         harness.run();
 
@@ -2547,7 +2556,8 @@ mod tests {
         assert_eq!(app.active_title, "Documento nuevo");
         assert_eq!(app.active_subtitle, "Borrador");
 
-        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        let mut harness = Harness::new_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
+        harness.set_size(egui::vec2(1280.0, 900.0));
         harness.run();
 
         harness.get_by_label("Show/Hide Document Sidebar").click();
@@ -2611,7 +2621,7 @@ mod tests {
         for touch_drawing in [false, true] {
             let mut app = RnoteApp::new();
             app.input.touch_drawing = touch_drawing;
-            let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+            let mut harness = Harness::new_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
             harness.set_size(egui::vec2(1024.0, 680.0));
             harness.run();
 
@@ -2678,7 +2688,7 @@ mod tests {
     #[test]
     fn one_finger_touch_respects_touch_drawing_toggle() {
         let app = RnoteApp::new();
-        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        let mut harness = Harness::new_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
         harness.set_size(egui::vec2(1024.0, 680.0));
         harness.run();
 
@@ -2730,7 +2740,7 @@ mod tests {
         let mut app = RnoteApp::new();
         app.input.active_tool = ActiveTool::Shape(ShapeToolMode::Rectangle);
         let queue = app.ios_queue.clone();
-        let mut harness = Harness::new_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        let mut harness = Harness::new_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
         harness.set_size(egui::vec2(1024.0, 680.0));
         harness.run();
 
@@ -2938,7 +2948,7 @@ mod tests {
     fn shaper_2d_coord_cross_button_and_drag_creates_shape() {
         let mut harness = Harness::builder()
             .with_size(egui::vec2(1024.0, 680.0))
-            .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), RnoteApp::new());
+            .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), RnoteApp::new());
         harness.state_mut().input.active_tool = ActiveTool::Shape(ShapeToolMode::Rectangle);
         harness.run();
 
@@ -3047,7 +3057,7 @@ mod tests {
         // Running UI uploads bitmap image GPU texture without panic.
         let mut harness = Harness::builder()
             .with_size(egui::vec2(1024.0, 680.0))
-            .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+            .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
         harness.state_mut().transform.zoom = 0.65;
         harness.state_mut().transform.offset = egui::vec2(120.0, 40.0);
         harness.run();
@@ -3078,7 +3088,7 @@ mod tests {
 
         let mut harness = Harness::builder()
             .with_size(egui::vec2(1024.0, 680.0))
-            .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+            .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
         harness.state_mut().transform.zoom = 1.0;
         harness.state_mut().transform.offset = egui::vec2(0.0, 0.0);
         harness.run();

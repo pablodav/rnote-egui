@@ -390,12 +390,13 @@ impl eframe::App for DesktopShell {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw_input: &mut egui::RawInput) {
         #[cfg(target_os = "linux")]
         if let Some(ref tablet) = self.tablet {
+            let mods = ctx.input(|i| i.modifiers);
             for ev in tablet.drain_events() {
                 let pos = egui::pos2(ev.x, ev.y);
                 match ev.phase {
                     Some(StylusPhase::Began) => {
                         let canvas_hit =
-                            self.app.is_canvas_hit(ctx, pos) && !ctx.memory(|m| m.any_popup_open());
+                            self.app.is_canvas_hit(ctx, pos) && !egui::Popup::is_any_open(ctx);
                         if canvas_hit {
                             self.tablet_stroke_on_canvas = true;
                             self.app.ios_queue.push_stylus_with_meta(
@@ -423,7 +424,7 @@ impl eframe::App for DesktopShell {
                                     egui::PointerButton::Primary
                                 },
                                 pressed: true,
-                                modifiers: raw_input.modifiers,
+                                modifiers: mods,
                             });
                         }
                     }
@@ -474,7 +475,7 @@ impl eframe::App for DesktopShell {
                                     egui::PointerButton::Primary
                                 },
                                 pressed: false,
-                                modifiers: raw_input.modifiers,
+                                modifiers: mods,
                             });
                         }
                     }
@@ -493,8 +494,8 @@ impl eframe::App for DesktopShell {
         let _ = (ctx, raw_input);
     }
 
-    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        self.app.ui(ctx);
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.app.ui(ui);
         for req in self.app.take_file_requests() {
             self.handle_file_request(frame, req);
         }

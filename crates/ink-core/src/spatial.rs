@@ -44,7 +44,7 @@ impl SpatialIndex {
     pub fn query_intersecting(&self, viewport: Rect) -> Vec<StrokeKey> {
         let envelope = AABB::from_corners([viewport.x0, viewport.y0], [viewport.x1, viewport.y1]);
         self.tree
-            .locate_in_envelope_intersecting(&envelope)
+            .locate_in_envelope_intersecting(envelope)
             .map(|entry| entry.data)
             .collect()
     }

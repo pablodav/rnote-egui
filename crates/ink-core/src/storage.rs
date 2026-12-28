@@ -644,7 +644,7 @@ fn parse_rnote_bitmapimage(bi: &serde_json::Value) -> Option<Stroke> {
     if let Some(fmt) = img.get("memory_format").and_then(|f| f.as_str())
         && fmt.starts_with("B8g8r8a8")
     {
-        for px in rgba_premul.chunks_exact_mut(4) {
+        for px in rgba_premul.as_chunks_mut::<4>().0 {
             px.swap(0, 2);
         }
     }

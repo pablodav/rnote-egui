@@ -139,7 +139,7 @@ fn screenshot_01_light_square_grid_ink() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 680.0))
         .wgpu()
-        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
     harness.run();
     harness.snapshot_options("01_light_square_grid_ink", &snapshot_options());
 }
@@ -197,7 +197,7 @@ fn screenshot_02_dark_dot_grid_ink() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 680.0))
         .wgpu()
-        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
     harness.run();
     harness.snapshot_options("02_dark_dot_grid_ink", &snapshot_options());
 }
@@ -232,7 +232,7 @@ fn screenshot_03_lined_zoomed_canvas() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 680.0))
         .wgpu()
-        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
     harness.run();
     harness.snapshot_options("03_lined_zoomed_canvas", &snapshot_options());
 }
@@ -283,7 +283,7 @@ fn screenshot_04_isometric_a4_lasso_selection() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 680.0))
         .wgpu()
-        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
     harness.run();
     harness.snapshot_options("04_isometric_a4_lasso_selection", &snapshot_options());
 }
@@ -318,7 +318,7 @@ fn screenshot_05_pdf_study_mode() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 680.0))
         .wgpu()
-        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
     harness.run();
     harness.snapshot_options("05_pdf_study_mode", &snapshot_options());
 }
@@ -376,7 +376,7 @@ fn screenshot_06_semi_infinite_a4_settings() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 680.0))
         .wgpu()
-        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
     harness.run();
     harness.snapshot_options("06_semi_infinite_a4_settings", &snapshot_options());
 }
@@ -416,7 +416,7 @@ fn screenshot_07_workspace_sidebar_tab() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 680.0))
         .wgpu()
-        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
     harness.run();
     harness.snapshot_options("07_workspace_sidebar_tab", &snapshot_options());
 }
@@ -451,7 +451,7 @@ fn screenshot_08_spanish_i18n_settings() {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1024.0, 680.0))
         .wgpu()
-        .build_state(|ctx, state: &mut RnoteApp| state.ui(ctx), app);
+        .build_ui_state(|ui, state: &mut RnoteApp| state.ui(ui), app);
     harness.run();
     harness.snapshot_options("08_spanish_i18n_settings", &snapshot_options());
 }

@@ -30,13 +30,13 @@ Runs `desktop-file-validate`, `appstreamcli validate --no-net`, XML schema parsi
 
 ### Flatpak Single-File Bundle (`net.flxzt.rnote_egui`)
 
-Install the Freedesktop 25.08 SDK & Rust extension once:
+Install the Freedesktop 26.08 SDK & Rust extension once:
 
 ```bash
 flatpak install -y flathub \
-  org.freedesktop.Platform//25.08 \
-  org.freedesktop.Sdk//25.08 \
-  org.freedesktop.Sdk.Extension.rust-stable//25.08
+  org.freedesktop.Platform//26.08 \
+  org.freedesktop.Sdk//26.08 \
+  org.freedesktop.Sdk.Extension.rust-stable//26.08
 ```
 
 Then build the distributable `.flatpak` bundle cleanly offline using vendored crates:
@@ -111,7 +111,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 
 ## 5. Android Tablets (`apps/android/android-host`)
 
-With Android SDK (API 35), Android NDK, and `cargo-ndk`:
+With JDK 21 LTS, Android SDK (API 35), Android NDK r30 LTS (`30.0.16248370`), Gradle 9.x, and `cargo-ndk`:
 
 ```bash
 cargo install cargo-ndk

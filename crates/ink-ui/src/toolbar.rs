@@ -17,13 +17,14 @@ fn tr_compact<'a>(i18n: &'a I18n, en_label: &'a str, po_msgid: &'a str) -> &'a s
 }
 
 /// Renders the Libadwaita-style top HeaderBar and returns its bottom Y coordinate.
-pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
+pub fn draw_headerbar(app: &mut RnoteApp, ui: &mut egui::Ui) -> f32 {
+    let ctx = ui.ctx().clone();
     let i18n = app.i18n.clone();
-    let resp = egui::TopBottomPanel::top("rnote_headerbar")
-        .exact_height(40.0)
+    let resp = egui::Panel::top("rnote_headerbar")
+        .exact_size(40.0)
         .frame(
             egui::Frame::NONE
-                .fill(ctx.style().visuals.panel_fill)
+                .fill(ui.style().visuals.panel_fill)
                 .inner_margin(egui::Margin::symmetric(10, 6))
                 .stroke(egui::Stroke::new(
                     1.0_f32,
@@ -34,7 +35,7 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                     },
                 )),
         )
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             let panel_rect = ui.max_rect();
             ui.horizontal(|ui| {
                 if icon_button(
@@ -58,16 +59,9 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // Rightmost: App Menu (MiscMenu)
                     let app_menu_resp = icon_button(ui, Icon::MiscMenu, false, "App Menu");
-                    let app_popup_id = ui.make_persistent_id("rnote_app_menu_popup");
-                    if app_menu_resp.clicked() {
-                        ui.memory_mut(|m| m.toggle_popup(app_popup_id));
-                    }
-                    egui::popup_below_widget(
-                        ui,
-                        app_popup_id,
-                        &app_menu_resp,
-                        egui::PopupCloseBehavior::CloseOnClickOutside,
-                        |ui| {
+                    egui::Popup::menu(&app_menu_resp)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .show(|ui| {
                             ui.set_min_width(195.0);
                             ui.label(egui::RichText::new(i18n.tr("Application")).strong());
                             if ui
@@ -79,48 +73,43 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                                 .clicked()
                             {
                                 app.toggle_dark_mode();
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                             ui.separator();
                             if ui.button(i18n.tr("New Tab")).clicked() {
                                 app.add_new_tab();
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                             if ui.button(i18n.tr("New Document")).clicked() {
                                 app.new_document();
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                             if ui.button(i18n.tr("Open Document…")).clicked() {
                                 app.request_file_action(FileDialogRequest::OpenDocument);
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                             if ui.button(i18n.tr("Import PDF…")).clicked() {
                                 app.request_file_action(FileDialogRequest::ImportPdf);
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                             ui.separator();
                             if ui.button(i18n.tr("Save")).clicked() {
                                 app.request_file_action(FileDialogRequest::SaveDocument);
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                             if ui.button(i18n.tr("Save As…")).clicked() {
                                 app.request_file_action(FileDialogRequest::SaveDocumentAs);
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                             ui.separator();
                             if ui.button(i18n.tr("Focus Mode")).clicked() {
                                 app.focus_mode = !app.focus_mode;
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
-                        },
-                    );
+                        });
 
                     // Canvas & View Menu (CanvasMenu icon + zoom percentage)
                     let canvas_menu_resp = icon_button(ui, Icon::CanvasMenu, false, "Canvas Menu");
-                    let canvas_popup_id = ui.make_persistent_id("rnote_canvas_menu_popup");
-                    if canvas_menu_resp.clicked() {
-                        ui.memory_mut(|m| m.toggle_popup(canvas_popup_id));
-                    }
                     let zoom_pct = (app.transform.zoom * 100.0).round() as u32;
                     let zoom_label_resp = ui
                         .add(
@@ -132,18 +121,15 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                         )
                         .on_hover_text(i18n.tr("Reset Zoom"));
                     zoom_label_resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Zoom Reset")
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "Zoom Reset")
                     });
                     if zoom_label_resp.clicked() {
                         app.transform.zoom = 1.0;
                     }
 
-                    egui::popup_below_widget(
-                        ui,
-                        canvas_popup_id,
-                        &canvas_menu_resp,
-                        egui::PopupCloseBehavior::CloseOnClickOutside,
-                        |ui| {
+                    egui::Popup::menu(&canvas_menu_resp)
+                        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                        .show(|ui| {
                             ui.set_min_width(220.0);
                             ui.label(egui::RichText::new(i18n.tr("Zoom & Navigation")).strong());
                             ui.horizontal(|ui| {
@@ -168,8 +154,8 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                                 )
                                 .clicked()
                                 {
-                                    app.zoom_fit_width(ctx.screen_rect().width());
-                                    ui.memory_mut(|m| m.close_popup());
+                                    app.zoom_fit_width(ctx.content_rect().width());
+                                    ui.close();
                                 }
                             });
                             ui.separator();
@@ -196,7 +182,7 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                                 .clicked()
                             {
                                 app.return_to_origin();
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
                             if ui
                                 .add(egui::Button::image_and_text(
@@ -208,10 +194,9 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                                 .clicked()
                             {
                                 app.clear_document();
-                                ui.memory_mut(|m| m.close_popup());
+                                ui.close();
                             }
-                        },
-                    );
+                        });
 
                     // Save button
                     if icon_button(ui, Icon::Save, false, i18n.tr("Save Document")).clicked() {
@@ -242,12 +227,12 @@ pub fn draw_headerbar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
 }
 
 /// Renders the horizontal Document Tabs bar beneath the HeaderBar.
-pub fn draw_tabs_bar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
+pub fn draw_tabs_bar(app: &mut RnoteApp, ui: &mut egui::Ui) -> f32 {
     if app.focus_mode {
         return 40.0;
     }
-    let resp = egui::TopBottomPanel::top("rnote_tabs_bar")
-        .exact_height(32.0)
+    let resp = egui::Panel::top("rnote_tabs_bar")
+        .exact_size(32.0)
         .frame(
             egui::Frame::NONE
                 .fill(if app.dark_mode {
@@ -265,7 +250,7 @@ pub fn draw_tabs_bar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                     },
                 )),
         )
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             let count = app.tab_count();
             let mut switch_target: Option<usize> = None;
             let mut close_target: Option<usize> = None;
@@ -307,7 +292,7 @@ pub fn draw_tabs_bar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
                                 );
                                 close_resp.widget_info(|| {
                                     egui::WidgetInfo::labeled(
-                                        egui::WidgetType::Button,
+                                        egui::Role::Button,
                                         true,
                                         format!("Close Tab {label}"),
                                     )
@@ -330,18 +315,19 @@ pub fn draw_tabs_bar(app: &mut RnoteApp, ctx: &egui::Context) -> f32 {
 }
 
 /// Renders the collapsible Left Document & Settings Sidebar (`document-settings.png` layout).
-pub fn draw_left_sidebar(app: &mut RnoteApp, ctx: &egui::Context) {
+pub fn draw_left_sidebar(app: &mut RnoteApp, ui: &mut egui::Ui) {
     if !app.sidebar_open || app.focus_mode {
         return;
     }
+    let ctx = ui.ctx().clone();
     let i18n = app.i18n.clone();
     let sidebar_bg = if app.dark_mode {
         egui::Color32::from_rgb(34, 34, 39)
     } else {
         egui::Color32::from_rgb(245, 245, 248)
     };
-    egui::SidePanel::left("rnote_left_sidebar")
-        .exact_width(296.0)
+    egui::Panel::left("rnote_left_sidebar")
+        .exact_size(296.0)
         .resizable(false)
         .frame(
             egui::Frame::NONE
@@ -356,7 +342,7 @@ pub fn draw_left_sidebar(app: &mut RnoteApp, ctx: &egui::Context) {
                     },
                 )),
         )
-        .show(ctx, |ui| {
+        .show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
@@ -411,7 +397,7 @@ pub fn draw_left_sidebar(app: &mut RnoteApp, ctx: &egui::Context) {
                             draw_workspace_sidebar_tab(app, &i18n, ui);
                         }
                         SidebarTab::Settings => {
-                            draw_settings_sidebar_tab(app, &i18n, ctx, ui);
+                            draw_settings_sidebar_tab(app, &i18n, &ctx, ui);
                         }
                     }
                 });
@@ -459,7 +445,7 @@ fn adw_sidebar_tab_button(
         })
         .response
         .interact(egui::Sense::click());
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, a11y_label));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, a11y_label));
     resp
 }
 
@@ -589,7 +575,7 @@ fn draw_settings_sidebar_tab(
                     }
                 });
             resp.response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Language Select")
+                egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Language Select")
             });
             if let Some(code) = next_locale {
                 app.set_locale(code);
@@ -689,7 +675,7 @@ fn draw_settings_sidebar_tab(
                         }
                     });
                 resp.response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Format Select")
+                    egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Format Select")
                 });
                 if let Some(fmt) = next_fmt {
                     app.document.paper.apply_format(fmt, cur_orient);
@@ -799,7 +785,7 @@ fn draw_settings_sidebar_tab(
                     }
                 });
             resp.response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Layout Select")
+                egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Layout Select")
             });
             if let Some(kind) = next_kind {
                 app.document.paper.apply_layout(kind);
@@ -871,7 +857,7 @@ fn draw_settings_sidebar_tab(
                     }
                 });
             resp.response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, "Pattern Select")
+                egui::WidgetInfo::labeled(egui::Role::ComboBox, true, "Pattern Select")
             });
             if let Some(style) = next_pat {
                 app.document.paper.grid_style = style;
@@ -917,11 +903,14 @@ fn draw_settings_sidebar_tab(
 
         adw_divider(ui, app.dark_mode);
         adw_custom_row(ui, |ui| {
-            ui.centered_and_justified(|ui| {
-                if ui.button(i18n.tr("Invert Colors")).clicked() {
-                    app.invert_color_brightness();
-                }
-            });
+            ui.with_layout(
+                egui::Layout::top_down_justified(egui::Align::Center),
+                |ui| {
+                    if ui.button(i18n.tr("Invert Colors")).clicked() {
+                        app.invert_color_brightness();
+                    }
+                },
+            );
         });
     });
 
@@ -964,7 +953,7 @@ fn draw_settings_sidebar_tab(
                         });
                     resp.response.widget_info(|| {
                         egui::WidgetInfo::labeled(
-                            egui::WidgetType::ComboBox,
+                            egui::Role::ComboBox,
                             true,
                             "Secondary Button Select",
                         )
@@ -993,16 +982,16 @@ fn draw_settings_sidebar_tab(
     if !app.pdf_doc.pages.is_empty() {
         ui.add_space(4.0);
         adw_preferences_group(ui, app.dark_mode, i18n.tr("PDF Textbook"), None, |ui| {
-            let center_world = app.transform.screen_to_world(ctx.screen_rect().center());
+            let center_world = app.transform.screen_to_world(ctx.content_rect().center());
             let current = app.pdf_doc.page_at_y(center_world.y).unwrap_or(0);
             adw_action_row(ui, i18n.tr("Page"), None, |ui| {
                 ui.horizontal(|ui| {
                     if ui.button(">").clicked() && current + 1 < app.pdf_doc.pages.len() {
-                        app.jump_to_pdf_page(current + 1, ctx.screen_rect().size());
+                        app.jump_to_pdf_page(current + 1, ctx.content_rect().size());
                     }
                     ui.label(format!("{} / {}", current + 1, app.pdf_doc.pages.len()));
                     if ui.button("<").clicked() && current > 0 {
-                        app.jump_to_pdf_page(current - 1, ctx.screen_rect().size());
+                        app.jump_to_pdf_page(current - 1, ctx.content_rect().size());
                     }
                 });
             });
@@ -1124,9 +1113,8 @@ fn adw_switch(
         *on = !*on;
         response.mark_changed();
     }
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, *on, a11y_label)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, a11y_label));
     if ui.is_rect_visible(rect) {
         let track_color = if *on {
             egui::Color32::from_rgb(53, 132, 228)
@@ -1167,7 +1155,7 @@ fn adw_color_swatch_button(
     if resp.changed() {
         *color = from_egui_color(srgba);
     }
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, true, tooltip));
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ColorWell, true, tooltip));
     resp.on_hover_text(tooltip);
 }
 
@@ -1207,7 +1195,7 @@ pub fn draw_color_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_re
         return;
     }
     let anchor_pos = egui::pos2(canvas_rect.center().x, canvas_rect.min.y + 14.0);
-    egui::Area::new(egui::Id::new("rnote_color_picker"))
+    egui::Area::new(egui::Id::unique("rnote_color_picker"))
         .pivot(egui::Align2::CENTER_TOP)
         .fixed_pos(anchor_pos)
         .show(ctx, |ui| {
@@ -1238,11 +1226,7 @@ pub fn draw_color_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_re
                         )
                         .on_hover_text("Select Stroke Color Target");
                     stroke_btn.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::WidgetType::Button,
-                            true,
-                            "Stroke Color Target",
-                        )
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "Stroke Color Target")
                     });
                     if stroke_btn.clicked() {
                         app.editing_fill_color = false;
@@ -1278,11 +1262,7 @@ pub fn draw_color_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_re
                         )
                         .on_hover_text("Toggle / Select Shape Fill Color");
                     fill_btn.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::WidgetType::Button,
-                            true,
-                            "Fill Color Target",
-                        )
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "Fill Color Target")
                     });
                     if fill_btn.clicked() {
                         app.editing_fill_color = !app.editing_fill_color;
@@ -1344,11 +1324,7 @@ pub fn draw_color_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_re
                         )
                         .on_hover_text("Custom RGBA Color Picker");
                     wheel_resp.widget_info(|| {
-                        egui::WidgetInfo::labeled(
-                            egui::WidgetType::Button,
-                            true,
-                            "Custom Color Picker",
-                        )
+                        egui::WidgetInfo::labeled(egui::Role::Button, true, "Custom Color Picker")
                     });
                     if wheel_resp.clicked() {
                         app.color_wheel_open = !app.color_wheel_open;
@@ -1359,7 +1335,7 @@ pub fn draw_color_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_re
 
     if app.color_wheel_open {
         let popup_pos = egui::pos2(canvas_rect.center().x, canvas_rect.min.y + 60.0);
-        egui::Area::new(egui::Id::new("rnote_custom_color_popover"))
+        egui::Area::new(egui::Id::unique("rnote_custom_color_popover"))
             .pivot(egui::Align2::CENTER_TOP)
             .fixed_pos(popup_pos)
             .show(ctx, |ui| {
@@ -1419,7 +1395,7 @@ pub fn draw_pen_options_sidebar(app: &mut RnoteApp, ctx: &egui::Context, canvas_
         egui::Align2::LEFT_CENTER
     };
 
-    egui::Area::new(egui::Id::new("rnote_pens_sidebar"))
+    egui::Area::new(egui::Id::unique("rnote_pens_sidebar"))
         .pivot(pivot)
         .fixed_pos(anchor_pos)
         .show(ctx, |ui| {
@@ -1745,7 +1721,7 @@ pub fn draw_pen_picker_pill(app: &mut RnoteApp, ctx: &egui::Context, canvas_rect
     }
     let i18n = app.i18n.clone();
     let anchor_pos = egui::pos2(canvas_rect.center().x, canvas_rect.max.y - 16.0);
-    egui::Area::new(egui::Id::new("rnote_pen_picker"))
+    egui::Area::new(egui::Id::unique("rnote_pen_picker"))
         .pivot(egui::Align2::CENTER_BOTTOM)
         .fixed_pos(anchor_pos)
         .show(ctx, |ui| {

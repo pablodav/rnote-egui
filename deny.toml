@@ -46,10 +46,4 @@ deny = [
 
 [advisories]
 unmaintained = "workspace"
-ignore = [
-    # Transitive via accesskit_unix -> atspi -> zbus_xml 4.0 -> quick-xml 0.30 (local D-Bus only).
-    { id = "RUSTSEC-2026-0194", reason = "Pinned by zbus_xml 4.0 in egui 0.31 accesskit_unix; local D-Bus only" },
-    { id = "RUSTSEC-2026-0195", reason = "Pinned by zbus_xml 4.0 in egui 0.31 accesskit_unix; local D-Bus only" },
-    # Transitive via accesskit_unix / rfd ashpd -> zbus <6.0 (local session D-Bus only; upstream pinned <6).
-    { id = "RUSTSEC-2026-0724", reason = "Pinned by atspi (^4.2) and ashpd (^5.0) over local session D-Bus only" },
-]
+ignore = []

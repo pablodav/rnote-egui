@@ -15,10 +15,10 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-eframe = { workspace = true }
+eframe = { workspace = true, features = ["accesskit"] }
 ink-core = { workspace = true, features = ["hayro-pdf"] }
 ink-ui = { workspace = true }
-rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 

@@ -21,4 +21,5 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+eframe = { workspace = true, features = ["accesskit"] }
 egui_kittest = { workspace = true }

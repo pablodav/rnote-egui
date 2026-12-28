@@ -10,11 +10,11 @@ Because `rnote-egui` uses pure-Rust rendering (`eframe` / `egui` / `wgpu` / `lyo
 
 | Platform | Required Tools | Optional Packaging / Test Tools |
 | :--- | :--- | :--- |
-| **Linux** (Ubuntu / Fedora / Arch) | Rust `>= 1.85` (`rustup`), Clang/mold or GCC, Vulkan/Wayland/X11 runtime libraries (`mesa-vulkan-drivers` for software/headless GPU) | `just`, `cargo-nextest`, `cargo-deny`, `typos`, `yamllint`, `flatpak`, `flatpak-builder`, `desktop-file-utils`, `appstream` |
-| **Windows 10/11** | Rust `>= 1.85` (`x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools | [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`) |
-| **macOS** | Rust `>= 1.85`, Xcode Command Line Tools | Xcode 15+ & `xcodegen` (for iPadOS/iOS host), `create-dmg` |
+| **Linux** (Ubuntu / Fedora / Arch) | Rust `>= 1.95` (`rustup`), Clang/mold or GCC, Vulkan/Wayland/X11 runtime libraries (`mesa-vulkan-drivers` for software/headless GPU) | `just`, `cargo-nextest`, `cargo-deny`, `typos`, `yamllint`, `flatpak`, `flatpak-builder`, `desktop-file-utils`, `appstream` |
+| **Windows 10/11** | Rust `>= 1.95` (`x86_64-pc-windows-msvc`), Visual Studio C++ Build Tools | [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`) |
+| **macOS** | Rust `>= 1.95`, Xcode Command Line Tools | Xcode 15+ & `xcodegen` (for iPadOS/iOS host), `create-dmg` |
 | **iPadOS / iOS** (built on macOS) | `rustup target add aarch64-apple-ios aarch64-apple-ios-sim`, Xcode 15+ | `brew install xcodegen` |
-| **Android Tablets** | `rustup target add aarch64-linux-android`, Android SDK (API 35) + NDK, `cargo install cargo-ndk` | Android Studio / Gradle 8.x |
+| **Android Tablets** | `rustup target add aarch64-linux-android`, JDK 21 LTS, Android SDK (API 35) + NDK r30 LTS (`30.0.16248370`), `cargo install cargo-ndk` | Android Studio / Gradle 9.x |
 
 On headless Linux / CI containers without hardware GPUs, install Mesa's software Vulkan driver (`mesa-vulkan-drivers` on Debian/Ubuntu, `mesa-vulkan-drivers` on Fedora) so headless `wgpu` visual regression tests pass automatically.
 

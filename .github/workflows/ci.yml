@@ -16,7 +16,7 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -31,7 +31,7 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Spellcheck (typos)
-        uses: crate-ci/typos@v1
+        uses: crate-ci/typos@v1.53.0
 
       - name: YAML lint
         run: |
@@ -63,7 +63,7 @@ jobs:
         os: [ubuntu-24.04, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -82,7 +82,7 @@ jobs:
         run: cargo build -p desktop
 
       - name: Upload JUnit report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: success() || failure()
         with:
           name: test-results-${{ matrix.os }}
@@ -92,7 +92,7 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -107,7 +107,7 @@ jobs:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -122,8 +122,8 @@ jobs:
           if [ -z "$NDK_DIR" ]; then
             SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n1)
             yes | "$SDKMANAGER" --licenses >/dev/null || true
-            "$SDKMANAGER" --install "ndk;27.2.12479018"
-            NDK_DIR="$ANDROID_HOME/ndk/27.2.12479018"
+            "$SDKMANAGER" --install "ndk;30.0.16248370"
+            NDK_DIR="$ANDROID_HOME/ndk/30.0.16248370"
           fi
           TOOLCHAIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
           export PATH="$TOOLCHAIN:$PATH"

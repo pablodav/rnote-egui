@@ -15,7 +15,7 @@ workspace = true
 [features]
 default = ["native-activity"]
 native-activity = ["eframe/android-native-activity"]
-game-activity = ["eframe/android-game-activity"]
+game-activity = ["eframe/android-game-activity", "eframe/accesskit"]
 
 [dependencies]
 eframe = { workspace = true }
