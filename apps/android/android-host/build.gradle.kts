@@ -20,7 +20,7 @@ android {
 
     sourceSets["main"].apply {
         manifest.srcFile("AndroidManifest.xml")
-        java.srcDirs(".")
+        java.srcDirs("src/main/kotlin")
         res.srcDirs("res")
         jniLibs.srcDirs("src/main/jniLibs")
     }
