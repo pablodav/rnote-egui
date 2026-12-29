@@ -3,84 +3,83 @@
 This repository is an experimental, AI-assisted ("vibe-coded") multi-platform rewrite of **Rnote** in **Rust + `egui`/`eframe` (`wgpu`)**, targeting **Linux, macOS, Windows, iPadOS, and Android tablets**.
 
 > **Project Ethos & Transparency:**
-> This project exists out of appreciation for the original [`flxzt/rnote`](https://github.com/flxzt/rnote) to explore running an Rnote-style workflow on iPadOS as well as Desktop. It uses the exact same **`GPL-3.0-or-later`** license and credits all original Rnote authors in `CREDITS.md`. Because the repository maintainer directs development via AI and evaluates behavior from an end-user perspective rather than manual line-by-line code review, **strict automated testing, linting, visual screenshot verification, and autonomous QA agent review are mandatory on every change**.
+> This project exists out of appreciation for the original [`flxzt/rnote`](https://github.com/flxzt/rnote) to explore running an Rnote-style workflow on iPadOS and Android tablets as well as Desktop. It uses the exact same **`GPL-3.0-or-later`** license and credits all original Rnote authors in `CREDITS.md`. Because the repository maintainer directs development via AI and evaluates behavior from an end-user perspective rather than manual line-by-line code review, **strict automated testing, upstream visual/feature parity, non-stub packaging checks, pins currency audits, and autonomous QA agent review are mandatory on every change**.
 
 ## 1. Architecture & Strict Crate Boundaries
 
 ```text
-apps/desktop (eframe + wgpu + hayro)   apps/ios (Metal + PDFKit)   apps/android (GameActivity + wgpu + hayro)
-         \                                      |                                      /
-          v                                     v                                     v
-                  crates/ink-ui (egui widgets, theme, tessellation, pdf_cache, input)
+apps/desktop (eframe + wgpu + hayro)   apps/ios (CAMetalLayer + egui-wgpu + hayro/PDFKit)   apps/android (GameActivity + wgpu + hayro)
+         \                                      |                                                          /
+          v                                     v                                                         v
+                  crates/ink-ui (egui widgets, theme, tessellation, pdf_cache, input, i18n, persistence)
                                                 |
                                                 v
-                  crates/ink-core (100% pure Rust: geometry, rstar, undo/redo, storage, PdfProvider)
+                  crates/ink-core (100% pure Rust: geometry, rstar, undo/redo, .rnote/.inkbook, hayro/PdfProvider)
 ```
 
 - **`crates/ink-core` (Pure Rust Engine):**
   - **NEVER** import `egui`, `eframe`, `wgpu`, or OS/windowing libraries.
   - Must compile cleanly on Linux, macOS, Windows, `aarch64-apple-ios`, and `aarch64-linux-android`.
   - `#![warn(missing_docs)]` is enabled: document all public types, traits, and methods.
-- **`crates/ink-ui` (Shared GUI & GPU Mesh Renderer):**
-  - Contains `App`, `theme.rs`, `canvas.rs`, `tessellate.rs`, `pdf_cache.rs`, `toolbar.rs`, `input.rs`.
-  - Keep stylus drawing (`PointerSource::Stylus`) strictly decoupled from multi-touch navigation (`RoutedAction::PanZoom`) for zero-latency palm rejection.
-- **`apps/desktop`, `apps/ios` & `apps/android` (Thin Runners):**
-  - Platform entry points, file dialogs, and `PdfProvider` wiring (`hayro` on Desktop/Android, `PDFKit` on iPadOS).
+  - Primary storage is upstream-compatible `.rnote` (v0.15 read/write, including embedded bitmap/vector SVG images, text strokes, layouts, and colors), while `.inkbook` remains readable for compatibility. Default light-paper grid color is `RGBA(149, 149, 149, 140)`.
+- **`crates/ink-ui` (Shared GUI, Mesh Tessellation, Persistence & Input):**
+  - Owns Libadwaita-inspired UI chrome, `CanvasTransform`, `lyon` `StrokeMeshCache`, `PdfTextureCache`, pure-Rust `.po` i18n (`36` bundled upstream Rnote locales), `AppPreferences` JSON persistence across tabs/new documents/restarts, and `StylusEventQueue`.
+  - Keep stylus drawing (`PointerSource::Stylus`) decoupled from 1/2-finger navigation (`Event::Touch` / `RoutedAction::PanZoom`) so palm rejection and two-finger pinch/pan never clash with `Touch Drawing`.
+  - Normalize symbolic SVG icons to `#ffffff` for light/dark theme tinting, avoid expanding centered layouts (`centered_and_justified`) inside `ScrollArea` (use `top_down_justified` so lower buttons never collapse or vanish), and set `MissingGlyphPolicy::Tofu`.
+- **`apps/desktop`, `apps/ios` & `apps/android` (Thin Runners — No Stubs):**
+  - **`apps/desktop`:** `eframe` + `wgpu` (`4x` MSAA), Linux Wayland `zwp_tablet_manager_v2`, Tokio-backed `rfd` portal dialogs + `kdialog` fallback.
+  - **`apps/ios`:** `wgpu` Metal `CoreAnimationLayer` + `egui-wgpu` (`4x` MSAA) + ProMotion `CADisplayLink`, 240 Hz coalesced Apple Pencil + finger `UITouch` routing, `UILaunchScreen`, and iPadOS **Files** (`UIDocumentPickerViewController` + `hayro-pdf`). **Never ship an unlinked staticlib stub** (`build-ios.sh` and `release.yml` enforce `>= 5 MiB` on the archived executable).
+  - **`apps/android`:** `GameActivity` (`--no-default-features --features game-activity`) + S-Pen/USI JNI + `hayro`.
   - **NEVER** place drawing math, undo/redo logic, or document state inside `apps/`.
 
 ## 2. Forbidden Crates & Patterns
 
 - **Banned dependencies** (enforced by `deny.toml`): `gtk4`, `libadwaita`, `cairo-rs`, `piet-cairo`, `glib`, `gio`, `poppler`, `librsvg`.
-- **Rendering backend:** Always use `eframe` with `wgpu` (disable `glow`/OpenGL) so Metal works natively on iPadOS and Vulkan/DX12/Metal work on Desktop.
-- **Error handling:** Use `thiserror` for typed errors in `ink-core`, `anyhow` in `apps/*` and tests. Avoid `.unwrap()`, `.expect()`, and `panic!()` in non-test code (enforced by workspace Clippy lints + `clippy.toml`).
-- **Logging:** Use `tracing` (`debug!`, `info!`, `warn!`, `error!`), never `println!` in library crates.
+- **Rendering backend:** Always use `wgpu` (`eframe` / `egui-wgpu`, disable `glow`/OpenGL).
+- **Error handling & logging:** Use `thiserror` in `ink-core`, `anyhow` in `apps/*`/tests. Zero `.unwrap()`, `.expect()`, or `panic!()` in non-test production code. Use `tracing`, never `println!` in library crates.
 
-## 3. Mandatory Documentation, Changelog & Screenshot Rules
+## 3. Upstream Parity, End-to-End Flow & Pins Discipline
+
+Apply the companion skills (`reference-ui-parity-audit`, `multiplatform-shipping-and-qa`, `pins-check-and-modernize`, plus repo `qa-reviewer` and `vibe-coding-bootstrap` for clean rebuilds):
+
+1. **Full Reference Parity Before Coding UI:** Whenever implementing or adjusting Rnote features, check upstream UI structure, icons, sidebar tabs (`Settings` and `Workspace`), all selector modes (`Rectangle`, `Polygon`, `Single`, `IntersectingPath` + resize/rotate handles & selection actions), all 8 shapes (`CoordSystem*`, `Grid`, etc.), page formats (`A6`–`A2`, `US Letter`, `US Legal`, `Custom`, `Semi-Infinite`), and `.po` translations. Never replace expected controls with simplified text stubs.
+2. **Real User-Flow & Fixture Verification:**
+   - Test opening real `.rnote` fixtures (including `tests/fixtures/v0-15-0-test.rnote` and `tests/Documento nuevo.rnote` with bitmap/vector images) in new tabs without clobbering existing tabs (`open_document_in_new_tab`), plus `.rnote` save/export round-trips.
+   - Verify `AppPreferences` persistence across new tabs, `New Document`, and app restarts.
+   - Verify OS dialogs/pickers, stylus pressure/barrel/UI-tap hits, and two-finger pan/zoom over `Touch Drawing`.
+3. **Mandatory Periodic & Pre-Release Pins Check (`pins-check-and-modernize`):**
+   - Keep Cargo crates & MSRV current and `deny.toml` advisories clean (`advisories.ignore = []` whenever upstream patches exist).
+   - Keep GitHub Actions majors (off deprecated Node.js 20), Freedesktop Flatpak SDK (`26.08`+), Android LTS (`JDK 21`, `NDK r30 LTS`, `AGP`, `Gradle`, `androidx`), and supported Apple/macOS runner labels updated.
+   - Re-run `just package-flatpak` and `just update-screenshots` after SDK/UI toolkit upgrades.
+4. **Honest Platform Verification Reporting:** Explicitly distinguish **user/device-verified platforms** (currently Linux and Windows) from **CI/cross-compiled/archived builds** (macOS, Android APK, iPadOS IPA awaiting on-device hardware testing). Never claim runtime hardware verification where only compilation/packaging ran.
+
+## 4. Mandatory Documentation, Changelog & Screenshot Rules
 
 Every AI session modifying code or features MUST:
-1. **License & Attribution:** Keep `LICENSE` (`GPL-3.0-or-later`), `CREDITS.md`, and the AI transparency / upstream attribution notices intact.
-2. **Update `CHANGELOG.md`:** Record every user-facing, test, or architectural change under `[Unreleased]` in `CHANGELOG.md`.
-3. **Update Screenshots & Showcase Docs:** Whenever UI, canvas rendering, grids, brushes, tools, or themes change:
-   - Regenerate verified screenshots in `docs/screenshots/` using `just update-screenshots`.
-   - Visually inspect the generated PNG files to confirm there are no layout glitches or blank renders.
-   - Update `docs/showcase.md` (and `README.md` if needed) so visitors see what currently works and is tested.
+1. Preserve `LICENSE` (`GPL-3.0-or-later`), `CREDITS.md`, and the AI transparency / upstream attribution notices.
+2. Update `CHANGELOG.md` under `[Unreleased]` with accurate `Added` / `Changed` / `Fixed` entries.
+3. Regenerate `docs/screenshots/*.png` via `just update-screenshots` on any UI, grid, brush, shape, layout, PDF, i18n, or toolkit change, visually inspect all PNG files (both `Settings` and `Workspace` tabs + Spanish locale), and update `docs/showcase.md` / `docs/building-and-running.md` / `docs/packaging-and-deployment.md`.
 
-## 4. Standard Local Commands (`just`)
-
-Run these before committing or opening a PR:
+## 5. Standard Local Commands (`just`)
 
 | Task | Command |
 | :--- | :--- |
 | Format check | `just fmt-check` |
-| Lint (Clippy + typos + YAML) | `just lint` |
-| Run all tests (including screenshot regression) | `just test` |
+| Lint (`clippy -D warnings`, `typos`, `yamllint`) | `just lint` |
+| Run all workspace + screenshot tests | `just test` |
 | Regenerate golden screenshots in `docs/screenshots/` | `just update-screenshots` |
 | Fast core unit/property tests | `just test-core` |
-| Dependency & license audit | `just deny` |
+| Dependency, advisory & license audit | `just deny` |
 | Build desktop binary | `just build` |
 | Cross-check iOS (`aarch64-apple-ios`) | `just check-ios` |
 | Cross-check Android (`aarch64-linux-android`) | `just check-android` |
 | Validate Desktop/Flatpak/Apple/Android metadata | `just check-packaging` |
+| Build offline Linux Flatpak bundle | `just package-flatpak` |
 | Package Linux tarball | `just package-linux` |
 | Launch desktop app | `just run` |
 
-## 5. Mandatory Subagent Orchestration, Feedback & Auto-Fix Loop
+## 6. Mandatory Subagent Orchestration, Feedback & Auto-Fix Loop
 
-Because changes in this repository are AI-driven and validated from an end-user perspective, single-pass self-checks are **never sufficient**. Future AI sessions MUST operate as an orchestrated multi-agent loop:
-
-### Subagent Roles
-1. **Implementing Agent(s) (Primary or delegated worker subagents):** Implement features, engine logic, UI controls, platform bridges, automated unit/UI tests, `CHANGELOG.md`, and `docs/showcase.md` updates inside strict crate boundaries.
-2. **Research Subagent (`research`):** Use read-only research subagents when comparing upstream `../rnote` implementations or surveying multiple crates before large refactors.
-3. **Autonomous QA & Test Reviewer (`qa-reviewer` subagent):** On EVERY milestone or code/UI change, future AI sessions MUST define/spawn a `qa-reviewer` subagent following `.agents/skills/qa-reviewer/SKILL.md` (using `define_subagent` + `invoke_subagent`, granting `EnableWriteTools: true` when autonomous auto-fixing is desired, or routing fixes back to the implementing agent).
-
-### Closed-Loop Feedback & Auto-Fix Protocol
-1. **`ink-core` changes** must include unit tests (`#[cfg(test)]`) and/or `proptest` invariants covering transforms, `rstar` spatial queries, undo/redo equivalence, or storage round-trips.
-2. **`ink-ui` changes** must include tessellation/input unit tests, `egui_kittest` interaction tests, and visual snapshot tests in `crates/ink-ui/tests/screenshots.rs`.
-3. **Spawn `qa-reviewer` to independently audit everything:**
-   - Run `just fmt-check`, `just lint`, `just test`, `just deny`, `just check-packaging`, `just build`, `just check-ios`, and `just check-android`.
-   - Audit for zero `.unwrap()` / `.expect()` / `panic!()` in non-test production code and zero banned/UI dependencies in `crates/ink-core`.
-   - Visually inspect every generated PNG in `docs/screenshots/` — **including dedicated screenshots of both the `Settings` tab and the `Workspace` tab** — and verify every advertised setting, layout (`Semi-Infinite`, `Continuous`, `Fixed Size`, `Infinite`), page format (`A4`, `A3`, `A5`, `A6`, `US Letter`, `US Legal`, `Custom`), and tool control is present, wired, and unclipped; verify `CHANGELOG.md`, `docs/showcase.md`, `LICENSE`, and `CREDITS.md` match the verified state.
-4. **Feedback & Auto-Fix Exchange:**
-   - If `qa-reviewer` finds any bug, missing test, Clippy/typos/YAML warning, layout glitch, or stale screenshot/doc, it MUST issue structured feedback (`file`, `line`, `root cause`, `exact required fix`) and either **auto-fix** directly or send that feedback back (`send_message` / structured report) to the implementing agent to fix immediately.
-   - Re-run the full QA pipeline from start to finish after every auto-fix until **every check exits `0` with zero failures**.
-   - **Never weaken assertions, delete failing tests, add `#[ignore]`, or suppress Clippy lints** to pass QA.
+1. **Research (`research`) & Worker Subagents:** Survey upstream `../rnote` implementations or multi-crate changes with read-only `research` subagents before big refactors.
+2. **Autonomous QA Reviewer (`qa-reviewer` subagent):** On every milestone or code/UI/packaging/pins change, spawn/message a `qa-reviewer` subagent following `.agents/skills/qa-reviewer/SKILL.md` to independently run Section 5 checks, audit `ink-core` purity and zero `.unwrap()`/`.expect()`/`.panic!()` usage, inspect all `docs/screenshots/*.png` (especially `Settings` tab, `Workspace` tab, `08_spanish_i18n_settings.png`, and `ScrollArea` button sizing), verify packaging/`.ipa` size guards, and check docs/`CHANGELOG.md`.
+3. **Feedback & Auto-Fix Loop:** Record concrete findings (`file`, `line`, `root cause`, `exact fix`), auto-fix directly or route feedback to implementing agents, and re-run the full verification suite until every check exits `0`. **Never weaken assertions, add `#[ignore]`, or suppress Clippy lints to pass QA.**

@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+- **AI Agent Governance, Parity Gates & Reusable Vibe-Coding Skills (`AGENTS.md`, `.agents/`, `.antigravity/`):**
+  - Updated `AGENTS.md`, `.agents/rules/rnote-egui.md`, `.antigravity/rules.md`, and `.agents/skills/qa-reviewer/SKILL.md` to enforce upfront upstream UI/icon/i18n/tool-mode parity audits, real fixture & multi-tab user-flow checks, `AppPreferences` persistence, `ScrollArea`/glyph layout checks, non-stub native target checks (`>= 5 MiB` `.ipa` guard), honest local-vs-CI platform verification reporting, and periodic dependency/SDK/CI pins audits.
+  - Added workspace `.agents/skills/pins-check-and-modernize/SKILL.md` alongside 4 reusable global Antigravity skills (`vibe-coding-bootstrap`, `reference-ui-parity-audit`, `multiplatform-shipping-and-qa`, `pins-check-and-modernize`).
+
 ## [0.2.1] - 2026-12-28
 
 ### Fixed
